@@ -1,0 +1,33 @@
+package com.dhu.courseselection.common.api;
+
+public enum ErrorCode {
+    VALIDATION_ERROR("COMMON_400", "请求参数校验失败", 400),
+    UNAUTHORIZED("AUTH_401", "未认证或认证已失效", 401),
+    INVALID_CREDENTIALS("AUTH_401_CREDENTIALS", "用户名或密码错误", 401),
+    FORBIDDEN("AUTH_403", "没有访问权限", 403),
+    NOT_FOUND("COMMON_404", "请求的资源不存在", 404),
+    CONFLICT("COMMON_409", "请求与当前资源状态冲突", 409),
+    INTERNAL_ERROR("COMMON_500", "系统内部错误", 500);
+
+    private final String code;
+    private final String defaultMessage;
+    private final int httpStatus;
+
+    ErrorCode(String code, String defaultMessage, int httpStatus) {
+        this.code = code;
+        this.defaultMessage = defaultMessage;
+        this.httpStatus = httpStatus;
+    }
+
+    public String code() {
+        return code;
+    }
+
+    public String defaultMessage() {
+        return defaultMessage;
+    }
+
+    public int httpStatus() {
+        return httpStatus;
+    }
+}

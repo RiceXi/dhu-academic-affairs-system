@@ -29,9 +29,67 @@
 
 ## 当前状态
 
-当前完成的是需求、架构、数据参考、团队协作、AI 使用和贡献统计文档。应用代码和工程脚手架尚未初始化，因此当前版本不能直接运行。
+当前已建立：
+
+- Maven 多模块后端：`campus-core`、`enrollment-service`、公共契约和公共 Web 基础设施。
+- JWT 登录、RBAC、审计、统一响应、异常处理、Trace ID 和 OpenAPI。
+- 学生端、教务端 Vue 3 + TypeScript + Vite 基础工作区。
+- MySQL、Redis、Kafka 的 Docker Compose 配置。
 
 GitHub Actions 将在 Maven/pnpm 工程基本成型、构建和测试命令稳定后启用；此前使用本地构建、测试和人工评审门禁。
+
+## 本地开发
+
+准备环境：
+
+- Java 21
+- Node.js 22.12+
+- pnpm 11
+- Docker Desktop 或兼容 Compose 的容器运行时
+
+复制本地环境变量：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+启动基础设施：
+
+```powershell
+docker compose --env-file .env -f infra/compose/docker-compose.yml up -d
+```
+
+运行后端：
+
+```powershell
+.\mvnw.cmd -pl services/campus-core spring-boot:run
+```
+
+运行前端：
+
+```powershell
+pnpm install
+pnpm dev:student
+pnpm dev:admin
+```
+
+后端基础地址为 `http://localhost:8080`，接口文档为 `http://localhost:8080/swagger-ui.html`。
+
+基础接口：
+
+- `POST /api/v1/auth/login`
+- `GET /api/v1/auth/me`
+- `GET /api/v1/admin/ping`
+- `GET /api/v1/admin/audit-logs`
+
+开发环境账号由 `.env` 中的 `BOOTSTRAP_ADMIN_*` 和 `BOOTSTRAP_STUDENT_*` 配置。不要把真实密码写入仓库。
+
+验证：
+
+```powershell
+.\mvnw.cmd test
+pnpm build
+```
 
 ## 成员分工
 
