@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ElButton, ElTag } from "element-plus";
+import AcademicPanel from "./AcademicPanel.vue";
 import "element-plus/theme-chalk/el-button.css";
 import "element-plus/theme-chalk/el-tag.css";
 
 const modules = [
   { name: "身份与权限", state: "已建立后端基础" },
-  { name: "教务数据", state: "等待 C 成员接入" },
+  { name: "教务数据", state: "学期、院系、专业、班级、学生和教师管理" },
   { name: "数据导入", state: "等待导入模块接入" }
 ];
 </script>
@@ -37,6 +38,8 @@ const modules = [
           <p>{{ module.state }}</p>
         </article>
       </section>
+
+      <AcademicPanel />
 
       <section class="notice">
         <strong>当前可用能力</strong>

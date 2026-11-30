@@ -34,6 +34,7 @@
 - Maven 多模块后端：`campus-core`、`enrollment-service`、公共契约和公共 Web 基础设施。
 - JWT 登录、RBAC、审计、统一响应、异常处理、Trace ID 和 OpenAPI。
 - 学生端、教务端 Vue 3 + TypeScript + Vite 基础工作区。
+- 教务端支持登录后维护学期、院系、专业、班级、学生和教师。
 - MySQL、Redis、Kafka 的 Docker Compose 配置。
 
 GitHub Actions 将在 Maven/pnpm 工程基本成型、构建和测试命令稳定后启用；此前使用本地构建、测试和人工评审门禁。
@@ -81,6 +82,7 @@ pnpm dev:admin
 - `GET /api/v1/auth/me`
 - `GET /api/v1/admin/ping`
 - `GET /api/v1/admin/audit-logs`
+- [教务基础数据接口与维护顺序](docs/api/academic-reference-data.md)
 
 开发环境账号由 `.env` 中的 `BOOTSTRAP_ADMIN_*` 和 `BOOTSTRAP_STUDENT_*` 配置。不要把真实密码写入仓库。
 
