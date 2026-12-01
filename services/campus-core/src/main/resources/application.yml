@@ -40,9 +40,18 @@ management:
     health:
       probes:
         enabled: true
+    prometheus:
+      enabled: true
   info:
     env:
       enabled: true
+  metrics:
+    tags:
+      application: campus-core
+  prometheus:
+    metrics:
+      export:
+        enabled: true
 
 app:
   security:
