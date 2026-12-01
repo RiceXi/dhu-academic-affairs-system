@@ -6,7 +6,7 @@
 
     <parent>
         <groupId>com.dhu.courseselection</groupId>
-        <artifactId>course-selection-system</artifactId>
+        <artifactId>academic-affairs-system</artifactId>
         <version>0.1.0-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>

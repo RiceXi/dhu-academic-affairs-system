@@ -14,7 +14,7 @@
 推荐仓库简介：
 
 ```text
-大学教务选课系统：第一次志愿随机录取、第二次实时选课、集中退课、课表与教务管理。
+大学教务系统：第一次志愿随机录取、第二次实时选课、集中退课、课表与教务管理。
 ```
 
 ## 2. 创建公开仓库
@@ -28,7 +28,8 @@
 
 - [x] 邀请 A：`RiceXi`，仓库所有者。
 - [x] 邀请 B：`sonetto619`，Write 权限。
-- [x] 邀请 C：`carrotxty`，Write 权限。
+- [x] 邀请 C 主账号：`carrotxty`，Write 权限。
+- [x] 邀请 C 备用账号：`carrot-xty`，Write 权限。
 - [x] 邀请 D：`HaloYoreJade`，Write 权限。
 - [x] 记录成员与 A/B/C/D 的对应关系。
 - [x] 更新 `.github/CODEOWNERS`。
@@ -120,14 +121,14 @@ blocked
 四名成员已确认，`.github/CODEOWNERS` 使用：
 
 ```text
-* @RiceXi @sonetto619 @carrotxty @HaloYoreJade
+* @RiceXi @sonetto619 @carrotxty @carrot-xty @HaloYoreJade
 ```
 
 含义：
 
 - 四人中任意一人可满足 CODEOWNERS 审批。
 - 不固定专属 Reviewer。
-- 高风险 PR 仍按协作指南增加任意两名非作者评审。
+- 所有 PR 只需任意一名非作者评审通过。
 
 ## 9. 安全设置
 

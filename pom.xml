@@ -5,12 +5,12 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.dhu.courseselection</groupId>
-    <artifactId>course-selection-system</artifactId>
+    <artifactId>academic-affairs-system</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
-    <name>Course Selection System</name>
-    <description>University course selection, scheduling and academic data platform</description>
+    <name>Academic Affairs System</name>
+    <description>University academic affairs, course selection, scheduling and data platform</description>
 
     <modules>
         <module>libs/common-contract</module>

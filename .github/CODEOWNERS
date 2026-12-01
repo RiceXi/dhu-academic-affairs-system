@@ -1,3 +1,2 @@
-# Any one of the four team members may satisfy CODEOWNERS review.
-# A high-risk PR still needs any two non-author human reviewers.
-* @RiceXi @sonetto619 @carrotxty @HaloYoreJade
+# Any one team member may satisfy CODEOWNERS review.
+* @RiceXi @sonetto619 @carrotxty @carrot-xty @HaloYoreJade

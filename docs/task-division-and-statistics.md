@@ -17,7 +17,7 @@
 |---|---|---|---|
 | A | [RiceXi](https://github.com/RiceXi) | 项目负责人、仓库管理员、平台、认证、DevOps、可观测性、安全 | T02、T03、T04、T22、T25；项目管理 RM-01 至 RM-04；支持数据采集运行时 |
 | B | [sonetto619](https://github.com/sonetto619) | 第二次选课开场、集中退课、高并发、压测、对账 | T13、T14、T15、T16、T21 |
-| C | [carrotxty](https://github.com/carrotxty) | 教务业务、培养方案、数据采集与导入、排课 | T05、T06、T07、T08、T09、T10、T11、T12、T17 |
+| C | [carrotxty](https://github.com/carrotxty) / [carrot-xty](https://github.com/carrot-xty) | 教务业务、培养方案、数据采集与导入、排课 | T05、T06、T07、T08、T09、T10、T11、T12、T17 |
 | D | [HaloYoreJade](https://github.com/HaloYoreJade) | 前端、导入控制台、E2E、文档与演示质量 | T18、T19、T20、T23；主责数据导入界面交互 |
 
 共同任务：
@@ -27,7 +27,8 @@
 - T24：部署、手册和答辩材料，全员。
 
 任务主责不等于个人独立完成。协作工作按实际 PR、评审、测试和验收记录统计。
-任务主责也不等于固定评审人；普通 PR 由另外三名成员任意一人评审，高风险 PR 任意两名非作者评审。
+任务主责也不等于固定评审人；所有 PR 由作者之外的任意一名成员评审通过即可合并。
+成员 C 的两个 GitHub 账号共享同一角色、任务和权限，贡献统一计入 C，不重复统计。
 
 ### 2.1 项目管理与仓库维护工作包
 

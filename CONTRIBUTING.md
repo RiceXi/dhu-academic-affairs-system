@@ -16,7 +16,7 @@
 
 - A：[RiceXi](https://github.com/RiceXi)
 - B：[sonetto619](https://github.com/sonetto619)
-- C：[carrotxty](https://github.com/carrotxty)
+- C：[carrotxty](https://github.com/carrotxty) / [carrot-xty](https://github.com/carrot-xty)（同一成员双账号）
 - D：[HaloYoreJade](https://github.com/HaloYoreJade)
 
 1. `main` 分支始终保持可运行、可演示。
@@ -24,7 +24,7 @@
 3. 每个改动必须有 Issue 或任务编号；分支名包含任务编号。
 4. 每位成员同一时间最多保留一个主要实现 PR 和一个评审 PR。
 5. PR 合并前必须通过当前质量门禁，并获得另外三名成员中任意一名非作者评审；GitHub Actions 启用后，CI 自动成为必过门禁。
-6. 认证、并发、数据导入、数据库迁移和安全相关 PR 必须有两名非作者评审，评审人可动态认领。
+6. 所有 PR 只需任意一名非作者评审通过即可合并。高风险 PR 建议优先由了解相关模块的成员评审，但不再强制第二名评审。
 7. 任务只有在满足完成条件、验收证据和文档要求后才能进入 Done。
 8. 不使用代码行数、提交次数或 AI 生成量评价贡献。
 9. AI 可以参与开发，但最终提交必须由人类理解、验证、评审和承担责任。

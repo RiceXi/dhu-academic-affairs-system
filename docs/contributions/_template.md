@@ -10,7 +10,7 @@
 |---|---|---:|---:|---:|
 | A / RiceXi |  |  |  |  |
 | B / sonetto619 |  |  |  |  |
-| C / carrotxty |  |  |  |  |
+| C / carrotxty / carrot-xty |  |  |  |  |
 | D / HaloYoreJade |  |  |  |  |
 | 合计 |  |  |  |  |
 
@@ -20,7 +20,7 @@
 |---|---:|---:|---:|---:|
 | A / RiceXi |  |  |  |  |
 | B / sonetto619 |  |  |  |  |
-| C / carrotxty |  |  |  |  |
+| C / carrotxty / carrot-xty |  |  |  |  |
 | D / HaloYoreJade |  |  |  |  |
 
 ## 风险与说明
