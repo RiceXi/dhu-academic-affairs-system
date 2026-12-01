@@ -27,7 +27,7 @@
         <spring-boot.version>3.5.16</spring-boot.version>
         <spring-modulith.version>1.4.14</spring-modulith.version>
         <springdoc.version>2.10.1</springdoc.version>
-        <surefire.version>3.5.4</surefire.version>
+        <surefire.version>3.6.1</surefire.version>
     </properties>
 
     <dependencyManagement>
