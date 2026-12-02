@@ -11,4 +11,25 @@
 
 提交先按业务键查历史回执。新志愿在窗口内完成资格校验后再次核对截止时间，再调用存储端口。重复提交返回原回执，包括截止后的重试。申请人数可以超过容量，提交路径不扣减名额。后续批次使用冻结输入抽签，禁止将回执时间作为优先级。此回执描述首次提交，后续撤回、修改或再次申请需要独立的状态迁移。
 
-生产接线前，B 需与 A 确认认证主体映射，与 C 确认教务快照来源。持久化适配器应以业务键建立唯一约束，在同一事务中协调轮次冻结和志愿插入，唯一键竞争返回实际获胜的回执。落地时补真实 MySQL 并发与冻结测试，并随 HTTP 端点发布 OpenAPI。内存存储仅用于合成测试夹具。
+## 学生端本地 HTTP 联调
+
+在项目根目录执行以下命令。使用 Java 21，并让选课服务与本地 campus-core 使用相同的开发环境 `JWT_SECRET` 和 `JWT_ISSUER`。先通过已有登录接口取得开发学生账号的 accessToken，随后由前端按 Bearer 方式调用选课接口。身份来自 JWT 的 sub，提交同时要求 ROLE_STUDENT 和 enrollment:write。
+
+```powershell
+.\mvnw.cmd -B -ntp -pl services/enrollment-service -am install -DskipTests
+.\mvnw.cmd -pl services/enrollment-service spring-boot:test-run "-Dspring-boot.run.main-class=com.dhu.courseselection.enrollment.api.FirstRoundFixtureServer"
+```
+
+默认地址为 `http://127.0.0.1:8081/api/v1/enrollment/intents`。学生端开发代理应把选课请求转发到 8081，把登录请求转发到 campus-core。按 [OpenAPI](first-round-intents.yaml) 发送 JSON。测试服务只绑定本机回环地址（默认配置），只将开发学生账号 `BOOTSTRAP_STUDENT_USERNAME`（默认 `student`）映射到合成学生。重启会清空测试回执。
+
+| roundId | teachingClassId | 可验证的页面行为 |
+|---|---|---|
+| 101 | 205 | 首次成功，重试得到同一份业务回执 |
+| 100 | 205 | 轮次关闭，HTTP 409 |
+| 101 | 206 | 资格不符，HTTP 422 |
+| 101 | 207 | 教务资料暂不可用，HTTP 503 |
+| 101 | 999 | 教学班不存在，HTTP 404 |
+
+## 正式环境接入条件
+
+正式启动默认关闭志愿提交。启用 `enrollment.first-round.enabled=true` 前，注册 `StudentIdentityLookup`（已验签的主体到学生 ID）、`FirstRoundLookup`（含历史轮次）、`AcademicEligibility` 和 `IntentStore` 四个实现。资格接口需区分教学班确实不存在和来源暂不可用。数据源暂不可用时，适配器应按契约返回可重试错误。回执存储需以业务键建立唯一约束，在同一事务中协调志愿插入与冻结，并用真实 MySQL 验证。测试数据实现位于 src/test，正式构建只打包 src/main。

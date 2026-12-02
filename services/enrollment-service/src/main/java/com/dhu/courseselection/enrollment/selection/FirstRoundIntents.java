@@ -25,6 +25,7 @@ public final class FirstRoundIntents {
         return switch (eligibility.assess(key, round)) {
             case INELIGIBLE -> throw new Rejected(Failure.INELIGIBLE);
             case UNAVAILABLE -> throw new Rejected(Failure.ACADEMIC_DATA_UNAVAILABLE);
+            case CLASS_NOT_FOUND -> throw new Rejected(Failure.CLASS_NOT_FOUND);
             case ELIGIBLE -> {
                 // Eligibility lookup can cross the deadline. Record the admission time after it returns.
                 var receipt = new SubmittedIntent(key, round.ruleVersion(), requireOpen(round));
@@ -41,7 +42,7 @@ public final class FirstRoundIntents {
         return now;
     }
 
-    public enum Failure { ROUND_CLOSED, INELIGIBLE, ACADEMIC_DATA_UNAVAILABLE }
+    public enum Failure { ROUND_CLOSED, INELIGIBLE, CLASS_NOT_FOUND, ACADEMIC_DATA_UNAVAILABLE }
 
     public static final class Rejected extends RuntimeException {
         private final Failure reason;

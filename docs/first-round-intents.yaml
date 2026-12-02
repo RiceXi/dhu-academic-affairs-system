@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   description: |
     成员 D 可将本文件导入支持 OpenAPI 3.1 的工具，在学生端适配层使用合成示例开发。
-    当前交付阶段为契约先行。PR #32 提供领域逻辑；HTTP 适配器、认证接线和持久化仍待实现。
-    前端切换到真实服务前，应以该端点的契约测试及后端发布的 OpenAPI 核对字段和错误码。
+    HTTP 适配器支持 campus-core 签发的学生 JWT。学生端可用测试类路径的合成数据服务联调。
+    正式接入需要学生身份映射、轮次、教务资格与持久化适配器。启动说明见同目录 first-round-intent-contract.md。
     所有示例均为合成数据。实际服务地址由环境配置决定。
 externalDocs:
   description: T13 轮次与志愿任务
@@ -160,7 +160,7 @@ components:
         traceId: { type: string, minLength: 1 }
     IntentError:
       type: object
-      description: 前端按 code 分支，message 用于展示。三个 ENROLLMENT_ 领域码为本契约拟定，等待 HTTP 实现对齐。
+      description: 前端按 code 分支，message 用于展示。traceId 可与响应头 X-Trace-Id 对照。
       required: [code, message, data, traceId]
       properties:
         code: { type: string }
