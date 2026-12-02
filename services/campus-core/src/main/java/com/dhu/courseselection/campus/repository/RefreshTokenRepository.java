@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Optional;
 
 public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity, Long> {
@@ -21,4 +22,8 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
             where token.tokenHash = :tokenHash
             """)
     Optional<RefreshTokenEntity> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
+
+    long deleteByExpiresAtBefore(Instant cutoff);
+
+    long deleteByRevokedAtBefore(Instant cutoff);
 }

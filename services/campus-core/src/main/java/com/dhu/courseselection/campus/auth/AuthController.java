@@ -3,6 +3,7 @@ package com.dhu.courseselection.campus.auth;
 import com.dhu.courseselection.campus.audit.AuditLogService;
 import com.dhu.courseselection.campus.domain.UserAccount;
 import com.dhu.courseselection.campus.repository.UserAccountRepository;
+import com.dhu.courseselection.campus.security.AuthRateLimiter;
 import com.dhu.courseselection.common.api.ApiResponse;
 import com.dhu.courseselection.common.api.BusinessException;
 import com.dhu.courseselection.common.api.ErrorCode;
@@ -33,17 +34,20 @@ public class AuthController {
     private final AuthTokenService tokenService;
     private final UserAccountRepository userRepository;
     private final AuditLogService auditLogService;
+    private final AuthRateLimiter rateLimiter;
 
     public AuthController(
             AuthenticationManager authenticationManager,
             AuthTokenService tokenService,
             UserAccountRepository userRepository,
-            AuditLogService auditLogService
+            AuditLogService auditLogService,
+            AuthRateLimiter rateLimiter
     ) {
         this.authenticationManager = authenticationManager;
         this.tokenService = tokenService;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/login")
@@ -51,6 +55,9 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.LoginRequest request,
             HttpServletRequest servletRequest
     ) {
+        if (!rateLimiter.tryAcquire(AuthRateLimiter.LOGIN_SCOPE, servletRequest.getRemoteAddr())) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED);
+        }
         try {
             Authentication authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(
@@ -111,6 +118,9 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.RefreshTokenRequest request,
             HttpServletRequest servletRequest
     ) {
+        if (!rateLimiter.tryAcquire(AuthRateLimiter.REFRESH_SCOPE, servletRequest.getRemoteAddr())) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED);
+        }
         try {
             AuthTokenService.TokenBundle tokens = tokenService.rotate(request.refreshToken());
             auditLogService.record(
