@@ -48,6 +48,7 @@ Refresh Token 只返回一次明文，数据库仅保存 SHA-256 哈希。
 - 数据库只保存哈希、过期时间和撤销状态。
 - 用户被禁用后不能继续刷新。
 - 登录和刷新端点使用按客户端 IP 的短期限流，超限返回 HTTP 429。
+- 只有 `AUTH_TRUSTED_PROXY_CIDRS` 中配置的直接代理地址才允许提供 `X-Forwarded-For`；其他请求直接使用 TCP 对端地址，防止伪造转发头绕过限流。
 - 单实例限流使用 Caffeine 有界过期缓存；跨实例部署时仍需在网关或 Redis 层增加全局限流。
 - 定时任务清理过期 token 和超过保留期的已撤销 token。
 
@@ -62,3 +63,6 @@ Refresh Token 只返回一次明文，数据库仅保存 SHA-256 哈希。
 | `LOGIN_RATE_LIMIT` | `20` | 单窗口登录尝试上限 |
 | `REFRESH_RATE_LIMIT` | `30` | 单窗口刷新尝试上限 |
 | `AUTH_RATE_LIMIT_WINDOW` | `1m` | 限流窗口 |
+| `AUTH_TRUSTED_PROXY_CIDRS` | 空 | 可信反向代理 CIDR，逗号分隔；为空时忽略转发头 |
+
+生产代理示例：Nginx 与 `campus-core` 不在同一主机时，将该 Nginx 的实际出口地址或私网 CIDR 写入 `AUTH_TRUSTED_PROXY_CIDRS`，例如 `10.20.0.0/24`。只应配置受控代理网段，不能填写 `0.0.0.0/0`。`campus-core` 已关闭 Spring 自动转发头重写，客户端地址解析由上述可信代理列表控制。

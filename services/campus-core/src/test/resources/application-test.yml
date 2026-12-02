@@ -31,6 +31,8 @@ app:
       login-max-attempts: 100
       refresh-max-attempts: 100
       window: 1m
+    client-ip:
+      trusted-proxies: ""
   bootstrap:
     enabled: true
     admin-username: admin

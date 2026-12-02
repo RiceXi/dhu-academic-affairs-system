@@ -4,6 +4,7 @@ import com.dhu.courseselection.campus.domain.RefreshTokenEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -23,7 +24,11 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
             """)
     Optional<RefreshTokenEntity> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
-    long deleteByExpiresAtBefore(Instant cutoff);
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from RefreshTokenEntity token where token.expiresAt < :cutoff")
+    int deleteByExpiresAtBefore(@Param("cutoff") Instant cutoff);
 
-    long deleteByRevokedAtBefore(Instant cutoff);
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from RefreshTokenEntity token where token.revokedAt < :cutoff")
+    int deleteByRevokedAtBefore(@Param("cutoff") Instant cutoff);
 }

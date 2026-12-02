@@ -1,6 +1,6 @@
 server:
   port: ${SERVER_PORT:8080}
-  forward-headers-strategy: framework
+  forward-headers-strategy: none
 
 spring:
   application:
@@ -67,6 +67,8 @@ app:
       login-max-attempts: ${LOGIN_RATE_LIMIT:20}
       refresh-max-attempts: ${REFRESH_RATE_LIMIT:30}
       window: ${AUTH_RATE_LIMIT_WINDOW:1m}
+    client-ip:
+      trusted-proxies: ${AUTH_TRUSTED_PROXY_CIDRS:}
   bootstrap:
     enabled: ${BOOTSTRAP_ENABLED:false}
     admin-username: ${BOOTSTRAP_ADMIN_USERNAME:admin}

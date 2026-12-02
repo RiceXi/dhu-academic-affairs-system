@@ -4,6 +4,7 @@ import com.dhu.courseselection.campus.audit.AuditLogService;
 import com.dhu.courseselection.campus.domain.UserAccount;
 import com.dhu.courseselection.campus.repository.UserAccountRepository;
 import com.dhu.courseselection.campus.security.AuthRateLimiter;
+import com.dhu.courseselection.campus.security.ClientIpResolver;
 import com.dhu.courseselection.common.api.ApiResponse;
 import com.dhu.courseselection.common.api.BusinessException;
 import com.dhu.courseselection.common.api.ErrorCode;
@@ -35,19 +36,22 @@ public class AuthController {
     private final UserAccountRepository userRepository;
     private final AuditLogService auditLogService;
     private final AuthRateLimiter rateLimiter;
+    private final ClientIpResolver clientIpResolver;
 
     public AuthController(
             AuthenticationManager authenticationManager,
             AuthTokenService tokenService,
             UserAccountRepository userRepository,
             AuditLogService auditLogService,
-            AuthRateLimiter rateLimiter
+            AuthRateLimiter rateLimiter,
+            ClientIpResolver clientIpResolver
     ) {
         this.authenticationManager = authenticationManager;
         this.tokenService = tokenService;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.rateLimiter = rateLimiter;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/login")
@@ -55,7 +59,8 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.LoginRequest request,
             HttpServletRequest servletRequest
     ) {
-        if (!rateLimiter.tryAcquire(AuthRateLimiter.LOGIN_SCOPE, servletRequest.getRemoteAddr())) {
+        String clientAddress = clientIpResolver.resolve(servletRequest);
+        if (!rateLimiter.tryAcquire(AuthRateLimiter.LOGIN_SCOPE, clientAddress)) {
             throw new BusinessException(ErrorCode.RATE_LIMITED);
         }
         try {
@@ -77,7 +82,7 @@ public class AuthController {
                     account.getUsername(),
                     "SUCCESS",
                     "/api/v1/auth/login",
-                    "remoteAddress=" + servletRequest.getRemoteAddr()
+                    "remoteAddress=" + clientAddress
             );
 
             return ApiResponse.success(
@@ -90,7 +95,7 @@ public class AuthController {
                     request.username(),
                     "FAILED",
                     "/api/v1/auth/login",
-                    "remoteAddress=" + servletRequest.getRemoteAddr()
+                    "remoteAddress=" + clientAddress
             );
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
@@ -118,7 +123,8 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.RefreshTokenRequest request,
             HttpServletRequest servletRequest
     ) {
-        if (!rateLimiter.tryAcquire(AuthRateLimiter.REFRESH_SCOPE, servletRequest.getRemoteAddr())) {
+        String clientAddress = clientIpResolver.resolve(servletRequest);
+        if (!rateLimiter.tryAcquire(AuthRateLimiter.REFRESH_SCOPE, clientAddress)) {
             throw new BusinessException(ErrorCode.RATE_LIMITED);
         }
         try {
@@ -128,7 +134,7 @@ public class AuthController {
                     tokens.username(),
                     "SUCCESS",
                     "/api/v1/auth/refresh",
-                    "remoteAddress=" + servletRequest.getRemoteAddr()
+                    "remoteAddress=" + clientAddress
             );
             return ApiResponse.success(toLoginResponse(tokens), TraceIdFilter.currentTraceId());
         } catch (BusinessException exception) {
@@ -137,7 +143,7 @@ public class AuthController {
                     "unknown",
                     "FAILED",
                     "/api/v1/auth/refresh",
-                    "remoteAddress=" + servletRequest.getRemoteAddr()
+                    "remoteAddress=" + clientAddress
             );
             throw exception;
         }
@@ -149,12 +155,13 @@ public class AuthController {
             HttpServletRequest servletRequest
     ) {
         String actor = tokenService.revoke(request.refreshToken()).orElse("unknown");
+        String clientAddress = clientIpResolver.resolve(servletRequest);
         auditLogService.record(
                 "AUTH_LOGOUT",
                 actor,
                 "SUCCESS",
                 "/api/v1/auth/logout",
-                "remoteAddress=" + servletRequest.getRemoteAddr()
+                "remoteAddress=" + clientAddress
         );
         return ApiResponse.success(null, TraceIdFilter.currentTraceId());
     }
