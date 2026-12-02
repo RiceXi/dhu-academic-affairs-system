@@ -31,6 +31,12 @@ Prometheus 指标入口：
 
 - `GET /actuator/prometheus`
 
+本地可观测性服务：
+
+- Prometheus：`http://localhost:9090`
+- Grafana：`http://localhost:3000`
+- 总览面板：`Academic Affairs System Overview`
+
 重点关注：
 
 - HTTP 请求量、错误率和延迟。
@@ -38,6 +44,21 @@ Prometheus 指标入口：
 - HikariCP 连接池。
 - Redis/Kafka 客户端指标。
 - 选课热点容量、请求状态和积压。
+
+初始告警规则位于 `infra/observability/alerts.yml`：
+
+| 告警 | 默认条件 | 初步处置 |
+|---|---|---|
+| `AcademicAffairsServiceDown` | 连续 2 分钟无法抓取 | 检查进程、端口、健康检查和网络 |
+| `AcademicAffairsHighServerErrorRate` | 5 分钟 5xx 比例超过 5% | 按 Trace ID 定位异常请求和依赖故障 |
+| `AcademicAffairsHighP95Latency` | 5 分钟 P95 超过 1 秒 | 检查数据库、Redis、Kafka 和线程池 |
+| `AcademicAffairsRateLimitRejections` | 429 超过 1 次/秒并持续 5 分钟 | 判断攻击、误配置或真实容量不足 |
+| `AcademicAffairsJvmHeapPressure` | 堆使用率超过 90% 并持续 10 分钟 | 检查内存泄漏、GC 和堆配置 |
+| `AcademicAffairsDatabasePoolSaturation` | 连接等待持续 5 分钟 | 检查慢 SQL、连接泄漏和池容量 |
+
+这些阈值是本地演示环境的初始基线。压测和试运行后应根据实际 SLO、数据规模和机器规格调整，并在报告或 ADR 中记录依据。
+
+`observability-smoke.yml` 会验证规则语法、Grafana 面板 JSON、Compose 启动、Prometheus 规则加载和 Grafana 面板供应。告警规则加载成功不等于业务阈值已经得到生产验证。
 
 ## 4. 日志与审计
 
