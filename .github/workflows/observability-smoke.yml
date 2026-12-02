@@ -35,9 +35,10 @@ jobs:
       - name: Validate Prometheus alert rules
         run: >-
           docker run --rm
+          --entrypoint promtool
           -v "$PWD/infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro"
           prom/prometheus:v3.5.0
-          promtool check rules /etc/prometheus/alerts.yml
+          check rules /etc/prometheus/alerts.yml
 
       - name: Validate Grafana dashboard JSON
         run: jq empty infra/observability/grafana/dashboards/academic-affairs-overview.json
