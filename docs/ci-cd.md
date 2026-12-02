@@ -38,13 +38,17 @@ pnpm build
 
 ### Infrastructure Smoke
 
-当 Compose、环境模板或该 Workflow 发生变化时：
+该 Workflow 只在合并到 `main` 后或手动派发时运行，不对 Pull Request 分支执行 Docker Compose。这样可以避免未经合并的 Compose 文件在共享 Runner 的 Docker daemon 上运行。
+
+运行内容：
 
 - 校验 Docker Compose 配置。
 - 启动 MySQL、Redis 和 Kafka。
 - 等待健康检查通过。
 - 分别验证 MySQL、Redis、Kafka 可连接。
 - 失败时输出容器日志并清理卷。
+
+每次运行会生成临时的 MySQL root 和应用密码，不把真实密码写入 Workflow 或命令行。
 
 ### Dependabot
 
