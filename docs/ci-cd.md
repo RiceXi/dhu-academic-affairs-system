@@ -36,6 +36,16 @@ pnpm build
 
 使用 GitHub Dependency Review 阻止高危依赖变更。
 
+### Infrastructure Smoke
+
+当 Compose、环境模板或该 Workflow 发生变化时：
+
+- 校验 Docker Compose 配置。
+- 启动 MySQL、Redis 和 Kafka。
+- 等待健康检查通过。
+- 分别验证 MySQL、Redis、Kafka 可连接。
+- 失败时输出容器日志并清理卷。
+
 ### Dependabot
 
 依赖更新采用低噪声策略：
