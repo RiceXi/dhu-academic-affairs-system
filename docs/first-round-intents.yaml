@@ -1,0 +1,169 @@
+openapi: 3.1.0
+info:
+  title: 第一次选课 · 学生志愿提交
+  version: 0.1.0
+  description: |
+    成员 D 可将本文件导入支持 OpenAPI 3.1 的工具，在学生端适配层使用合成示例开发。
+    当前交付阶段为契约先行。PR #32 提供领域逻辑；HTTP 适配器、认证接线和持久化仍待实现。
+    前端切换到真实服务前，应以该端点的契约测试及后端发布的 OpenAPI 核对字段和错误码。
+    所有示例均为合成数据。实际服务地址由环境配置决定。
+externalDocs:
+  description: T13 轮次与志愿任务
+  url: https://github.com/RiceXi/dhu-academic-affairs-system/issues/11
+paths:
+  /api/v1/enrollment/intents:
+    post:
+      operationId: submitFirstRoundIntent
+      summary: 提交本人的第一次选课志愿
+      description: |
+        学生选择轮次和教学班。学生身份由后端从已验证的登录主体解析。
+        提交期间禁用重复点击。首次提交与成功后的重复提交均返回 200；
+        以轮次、登录学生、教学班作为业务唯一键，无需额外的 Idempotency-Key。
+        若网络超时，在同一学生会话中重发原请求。已有回执可在轮次截止后重放，
+        业务数据保留首次受理时间与规则版本，traceId 对应本次 HTTP 请求。
+        新志愿仅在服务端开放窗口 [开始, 截止) 内受理，资格查询结束后再次检查截止时间。
+        成功时显示“志愿已提交，等待结果发布”。提交阶段不扣名额；超额时由后续批次随机录取。
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitIntent' }
+            example: { roundId: 101, teachingClassId: 205 }
+      responses:
+        '200':
+          description: 首次受理或重放同一志愿。两种情况均展示同一份业务回执。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IntentSuccess' }
+              examples:
+                firstSubmission:
+                  summary: 首次提交
+                  value:
+                    code: OK
+                    message: success
+                    data: { roundId: 101, teachingClassId: 205, status: SUBMITTED, ruleVersion: 3, submittedAt: '2026-01-01T08:01:00Z' }
+                    traceId: demo-submit-001
+                replay:
+                  summary: 截止后重试，仍返回首次受理的业务数据
+                  value:
+                    code: OK
+                    message: success
+                    data: { roundId: 101, teachingClassId: 205, status: SUBMITTED, ruleVersion: 3, submittedAt: '2026-01-01T08:01:00Z' }
+                    traceId: demo-replay-002
+        '400':
+          description: 字段缺失、格式错误或 ID 非正数。检查表单后再提交。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: COMMON_400 } }
+              example: { code: COMMON_400, message: 请求参数校验失败, data: null, traceId: demo-error-400 }
+        '401':
+          description: 引导重新登录，确认当前学生身份后再继续。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: AUTH_401 } }
+              example: { code: AUTH_401, message: 未认证或认证已失效, data: null, traceId: demo-error-401 }
+        '403':
+          description: 当前身份不具有学生提交权限。显示无权限状态。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: AUTH_403 } }
+              example: { code: AUTH_403, message: 没有访问权限, data: null, traceId: demo-error-403 }
+        '404':
+          description: 轮次或教学班不存在。刷新可选列表。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: COMMON_404 } }
+              example: { code: COMMON_404, message: 请求的资源不存在, data: null, traceId: demo-error-404 }
+        '409':
+          description: 没有历史回执，且轮次未开放、已截止或已冻结。刷新轮次状态。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: ENROLLMENT_ROUND_CLOSED } }
+              example: { code: ENROLLMENT_ROUND_CLOSED, message: 当前轮次未开放或已截止, data: null, traceId: demo-error-409 }
+        '422':
+          description: 教务规则明确判定无资格。展示拒绝原因，保留当前选择。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: ENROLLMENT_INELIGIBLE } }
+              example: { code: ENROLLMENT_INELIGIBLE, message: 不符合本轮教学班的选课条件, data: null, traceId: demo-error-422 }
+        '503':
+          description: 资格资料或规则快照暂不可用。保留选择并提供手动重试。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: ENROLLMENT_ACADEMIC_DATA_UNAVAILABLE } }
+              example: { code: ENROLLMENT_ACADEMIC_DATA_UNAVAILABLE, message: 教务资格数据暂不可用, data: null, traceId: demo-error-503 }
+        '500':
+          description: 显示 traceId 以便定位。结果不明时可重发原请求。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/IntentError' }
+                  - properties: { code: { const: COMMON_500 } }
+              example: { code: COMMON_500, message: 系统内部错误, data: null, traceId: demo-error-500 }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    PositiveId:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9223372036854775807
+      description: 正整数标识。前端须确保序列化时保留原始整数精度。
+    SubmitIntent:
+      type: object
+      additionalProperties: false
+      required: [roundId, teachingClassId]
+      properties:
+        roundId: { $ref: '#/components/schemas/PositiveId' }
+        teachingClassId: { $ref: '#/components/schemas/PositiveId' }
+    IntentReceipt:
+      type: object
+      required: [roundId, teachingClassId, status, ruleVersion, submittedAt]
+      properties:
+        roundId: { $ref: '#/components/schemas/PositiveId' }
+        teachingClassId: { $ref: '#/components/schemas/PositiveId' }
+        status: { type: string, enum: [SUBMITTED], description: 本次提交的回执状态。录取结果另行发布。 }
+        ruleVersion: { $ref: '#/components/schemas/PositiveId' }
+        submittedAt: { type: string, format: date-time, description: 服务端首次受理时间，仅用于展示和审计。 }
+    IntentSuccess:
+      type: object
+      required: [code, message, data, traceId]
+      properties:
+        code: { type: string, enum: [OK] }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/IntentReceipt' }
+        traceId: { type: string, minLength: 1 }
+    IntentError:
+      type: object
+      description: 前端按 code 分支，message 用于展示。三个 ENROLLMENT_ 领域码为本契约拟定，等待 HTTP 实现对齐。
+      required: [code, message, data, traceId]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        data: { type: 'null' }
+        traceId: { type: string, minLength: 1 }
