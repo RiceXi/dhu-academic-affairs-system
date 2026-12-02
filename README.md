@@ -78,11 +78,15 @@ pnpm dev:admin
 基础接口：
 
 - `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/logout`
 - `GET /api/v1/auth/me`
 - `GET /api/v1/admin/ping`
 - `GET /api/v1/admin/audit-logs`
 
 开发环境账号由 `.env` 中的 `BOOTSTRAP_ADMIN_*` 和 `BOOTSTRAP_STUDENT_*` 配置。不要把真实密码写入仓库。
+
+JWT Access Token 为短期令牌，Refresh Token 每次刷新都会轮换并使旧 token 失效。接口说明见 [认证与令牌 API](docs/api/auth.md)。
 
 验证：
 

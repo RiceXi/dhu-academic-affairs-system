@@ -59,6 +59,8 @@ app:
       secret: ${JWT_SECRET:}
       issuer: ${JWT_ISSUER:dhu-course-selection}
       access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:15m}
+    refresh-token:
+      ttl: ${REFRESH_TOKEN_TTL:7d}
   bootstrap:
     enabled: ${BOOTSTRAP_ENABLED:false}
     admin-username: ${BOOTSTRAP_ADMIN_USERNAME:admin}

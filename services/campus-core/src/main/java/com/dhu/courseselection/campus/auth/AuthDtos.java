@@ -25,9 +25,21 @@ public final class AuthDtos {
 
     public record LoginResponse(
             String accessToken,
+            String refreshToken,
             String tokenType,
             long expiresInSeconds,
+            long refreshExpiresInSeconds,
             UserSummary user
+    ) {
+    }
+
+    public record RefreshTokenRequest(
+            @NotBlank @Size(max = 256) String refreshToken
+    ) {
+    }
+
+    public record LogoutRequest(
+            @NotBlank @Size(max = 256) String refreshToken
     ) {
     }
 

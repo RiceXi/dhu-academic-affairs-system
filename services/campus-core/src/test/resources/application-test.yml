@@ -23,6 +23,8 @@ app:
       secret: test-secret-0123456789-0123456789-0123456789
       issuer: campus-core-test
       access-token-ttl: 15m
+    refresh-token:
+      ttl: 7d
   bootstrap:
     enabled: true
     admin-username: admin

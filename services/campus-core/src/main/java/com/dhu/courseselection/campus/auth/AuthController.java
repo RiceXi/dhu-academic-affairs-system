@@ -3,7 +3,6 @@ package com.dhu.courseselection.campus.auth;
 import com.dhu.courseselection.campus.audit.AuditLogService;
 import com.dhu.courseselection.campus.domain.UserAccount;
 import com.dhu.courseselection.campus.repository.UserAccountRepository;
-import com.dhu.courseselection.campus.security.JwtTokenService;
 import com.dhu.courseselection.common.api.ApiResponse;
 import com.dhu.courseselection.common.api.BusinessException;
 import com.dhu.courseselection.common.api.ErrorCode;
@@ -31,13 +30,13 @@ import java.util.List;
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
-    private final JwtTokenService tokenService;
+    private final AuthTokenService tokenService;
     private final UserAccountRepository userRepository;
     private final AuditLogService auditLogService;
 
     public AuthController(
             AuthenticationManager authenticationManager,
-            JwtTokenService tokenService,
+            AuthTokenService tokenService,
             UserAccountRepository userRepository,
             AuditLogService auditLogService
     ) {
@@ -61,9 +60,8 @@ public class AuthController {
             );
             UserAccount account = userRepository.findByUsername(request.username().trim())
                     .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
-            JwtTokenService.IssuedToken issuedToken = tokenService.issue(
+            AuthTokenService.TokenBundle tokens = tokenService.issue(
                     account.getUsername(),
-                    account.getDisplayName(),
                     authentication.getAuthorities()
             );
 
@@ -75,17 +73,8 @@ public class AuthController {
                     "remoteAddress=" + servletRequest.getRemoteAddr()
             );
 
-            long expiresIn = Math.max(
-                    0,
-                    Duration.between(Instant.now(), issuedToken.expiresAt()).toSeconds()
-            );
-            AuthDtos.UserSummary user = toUserSummary(
-                    account.getUsername(),
-                    account.getDisplayName(),
-                    authentication
-            );
             return ApiResponse.success(
-                    new AuthDtos.LoginResponse(issuedToken.value(), "Bearer", expiresIn, user),
+                    toLoginResponse(tokens),
                     TraceIdFilter.currentTraceId()
             );
         } catch (AuthenticationException exception) {
@@ -117,15 +106,70 @@ public class AuthController {
         );
     }
 
-    private AuthDtos.UserSummary toUserSummary(
-            String username,
-            String displayName,
-            Authentication authentication
+    @PostMapping("/refresh")
+    public ApiResponse<AuthDtos.LoginResponse> refresh(
+            @Valid @RequestBody AuthDtos.RefreshTokenRequest request,
+            HttpServletRequest servletRequest
     ) {
-        List<String> authorities = authentication.getAuthorities().stream()
-                .map(authority -> authority.getAuthority())
-                .sorted()
-                .toList();
-        return new AuthDtos.UserSummary(username, displayName, authorities);
+        try {
+            AuthTokenService.TokenBundle tokens = tokenService.rotate(request.refreshToken());
+            auditLogService.record(
+                    "AUTH_REFRESH",
+                    tokens.username(),
+                    "SUCCESS",
+                    "/api/v1/auth/refresh",
+                    "remoteAddress=" + servletRequest.getRemoteAddr()
+            );
+            return ApiResponse.success(toLoginResponse(tokens), TraceIdFilter.currentTraceId());
+        } catch (BusinessException exception) {
+            auditLogService.record(
+                    "AUTH_REFRESH",
+                    "unknown",
+                    "FAILED",
+                    "/api/v1/auth/refresh",
+                    "remoteAddress=" + servletRequest.getRemoteAddr()
+            );
+            throw exception;
+        }
+    }
+
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(
+            @Valid @RequestBody AuthDtos.LogoutRequest request,
+            HttpServletRequest servletRequest
+    ) {
+        String actor = tokenService.revoke(request.refreshToken()).orElse("unknown");
+        auditLogService.record(
+                "AUTH_LOGOUT",
+                actor,
+                "SUCCESS",
+                "/api/v1/auth/logout",
+                "remoteAddress=" + servletRequest.getRemoteAddr()
+        );
+        return ApiResponse.success(null, TraceIdFilter.currentTraceId());
+    }
+
+    private AuthDtos.LoginResponse toLoginResponse(AuthTokenService.TokenBundle tokens) {
+        long accessExpiresIn = Math.max(
+                0,
+                Duration.between(Instant.now(), tokens.accessExpiresAt()).toSeconds()
+        );
+        long refreshExpiresIn = Math.max(
+                0,
+                Duration.between(Instant.now(), tokens.refreshExpiresAt()).toSeconds()
+        );
+        AuthDtos.UserSummary user = new AuthDtos.UserSummary(
+                tokens.username(),
+                tokens.displayName(),
+                tokens.authorities()
+        );
+        return new AuthDtos.LoginResponse(
+                tokens.accessToken(),
+                tokens.refreshToken(),
+                "Bearer",
+                accessExpiresIn,
+                refreshExpiresIn,
+                user
+        );
     }
 }

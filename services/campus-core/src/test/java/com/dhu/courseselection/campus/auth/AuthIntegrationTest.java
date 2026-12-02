@@ -100,6 +100,11 @@ class AuthIntegrationTest {
     }
 
     private String login(String username, String password) throws Exception {
+        JsonNode json = loginTokens(username, password);
+        return json.at("/data/accessToken").asText();
+    }
+
+    private JsonNode loginTokens(String username, String password) throws Exception {
         String response = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
@@ -108,11 +113,69 @@ class AuthIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
 
-        JsonNode json = objectMapper.readTree(response);
-        return json.at("/data/accessToken").asText();
+        return objectMapper.readTree(response);
+    }
+
+    @Test
+    void refreshTokenRotationRejectsReuse() throws Exception {
+        JsonNode login = loginTokens("admin", "AdminTest123!");
+        String originalRefreshToken = login.at("/data/refreshToken").asText();
+
+        String rotatedBody = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthDtos.RefreshTokenRequest(originalRefreshToken)
+                        )))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String rotatedRefreshToken = objectMapper.readTree(rotatedBody)
+                .at("/data/refreshToken")
+                .asText();
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthDtos.RefreshTokenRequest(originalRefreshToken)
+                        )))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_401_REFRESH"));
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthDtos.RefreshTokenRequest(rotatedRefreshToken)
+                        )))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void logoutRevokesRefreshToken() throws Exception {
+        JsonNode login = loginTokens("student", "StudentTest123!");
+        String refreshToken = login.at("/data/refreshToken").asText();
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthDtos.LogoutRequest(refreshToken)
+                        )))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"));
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthDtos.RefreshTokenRequest(refreshToken)
+                        )))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_401_REFRESH"));
     }
 }
