@@ -1,0 +1,15 @@
+package com.dhu.courseselection.enrollment.realtime;
+
+import java.util.List;
+
+public interface RealtimeLedger {
+    Reservation reserve(String student, String operation, long roundId, String target, String key);
+    Reservation find(String student, String requestId);
+    List<Reservation> pending(int limit);
+    void published(Reservation event);
+    void confirmed(Reservation event);
+    void releaseCommitted(Reservation withdrawal);
+    boolean waiting(String student, long roundId, long teachingClassId);
+    Integer idleAvailability(long roundId, long teachingClassId);
+    boolean repairIdleAvailability(long roundId, long teachingClassId, int observed, int expected);
+}
