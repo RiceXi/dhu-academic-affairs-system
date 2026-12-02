@@ -94,9 +94,12 @@ class AuthIntegrationTest {
 
     @Test
     void exposesPrometheusMetrics() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk());
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("jvm_memory_used_bytes")));
+                .andExpect(content().string(containsString("jvm_memory_used_bytes")))
+                .andExpect(content().string(containsString("http_server_requests_seconds_bucket")));
     }
 
     private String login(String username, String password) throws Exception {

@@ -58,7 +58,9 @@ Prometheus 指标入口：
 
 这些阈值是本地演示环境的初始基线。压测和试运行后应根据实际 SLO、数据规模和机器规格调整，并在报告或 ADR 中记录依据。
 
-`observability-smoke.yml` 会验证规则语法、Grafana 面板 JSON、Compose 启动、Prometheus 规则加载和 Grafana 面板供应。告警规则加载成功不等于业务阈值已经得到生产验证。
+两个服务显式导出 HTTP 请求直方图，P95 告警和面板不使用未导出的指标。`observability-smoke.yml` 会启动合成指标服务，验证两个 Prometheus target 为 `up`、直方图序列可查询、规则语法、Grafana 面板 JSON、Compose 启动和 Grafana 面板供应。
+
+Prometheus 和 Grafana 默认只绑定回环地址。Grafana 管理员密码未设置时 Compose 会失败关闭，不存在可预测的默认密码。告警规则加载成功仍不等于业务阈值已经得到生产验证。
 
 ## 4. 日志与审计
 
