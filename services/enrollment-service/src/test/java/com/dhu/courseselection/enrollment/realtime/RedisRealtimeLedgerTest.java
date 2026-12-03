@@ -42,8 +42,9 @@ class RedisRealtimeLedgerTest {
                 stop();
             }
         }
+        Path log = directory.resolve("redis.log");
         throw new IllegalStateException("Disposable Redis failed to start: "
-                + java.nio.file.Files.readString(directory.resolve("redis.log")), last);
+                + (java.nio.file.Files.exists(log) ? java.nio.file.Files.readString(log) : "see standard error"), last);
     }
 
     private static void startOnce() throws Exception {
@@ -52,9 +53,9 @@ class RedisRealtimeLedgerTest {
             port = socket.getLocalPort();
         }
         process = new ProcessBuilder(System.getenv("REALTIME_REDIS_SERVER"), "--bind", "127.0.0.1",
-                "--port", Integer.toString(port), "--save", "", "--appendonly", "no")
-                .directory(directory.toFile()).redirectErrorStream(true)
-                .redirectOutput(directory.resolve("redis.log").toFile()).start();
+                "--port", Integer.toString(port), "--save", "", "--appendonly", "no", "--logfile", "redis.log")
+                .directory(directory.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         factory = new LettuceConnectionFactory("127.0.0.1", port);
         factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
@@ -105,6 +106,7 @@ class RedisRealtimeLedgerTest {
             hash("allow:21", student, "RW");
             hash("allow:22", student, "RW");
         }
+        hash("manifest", "term", "synthetic", "cutoff", "123", "sourceSha256", "0".repeat(64), "initialEntries", "93");
         redis.opsForValue().set(p + "ready", "1");
         redis.opsForValue().set("dhu:rt:active", version);
     }
@@ -267,41 +269,150 @@ class RedisRealtimeLedgerTest {
 
     @Test
     void publishUsesGenerationFenceAndDrainedState() {
+        String old = redis.opsForValue().get("dhu:rt:active");
+        String next = "complete";
+        assertThat(publish("stale", next)).isEqualTo("STALE_VERSION");
+        assertThat(publish(old, next)).isEqualTo("NOT_PAUSED");
+        var reg = ledger.reserve("student:1", "REGISTER", 1, "21", "before-cutover");
+        ledger.confirmed(reg);
+        var wait = ledger.reserve("student:2", "WAITLIST", 1, "21", "join-before");
+        stageFixture("busy");
+        seal("busy");
+        redis.opsForValue().set("dhu:rt:admissions-paused", "1");
+        assertThat(publish(old, "busy")).isEqualTo("BUSY");
+        fails("UNAVAILABLE", () -> ledger.reserve("student:3", "REGISTER", 1, "22", "paused"));
+        ledger.confirmed(wait);
+        stageFixture(next);
+        String staged = "dhu:rt:v:" + next + ":";
+        for (String suffix : List.of("active:student:1", "occupied:student:1",
+                "enrollment:" + reg.enrollmentId(), "wait:1:student:2")) {
+            redis.copy(p + suffix, staged + suffix, false);
+        }
+        seal(next);
+        assertThat(publish(old, next)).isEqualTo("NOT_VERIFIED");
+        assertThat(validateCutover(old, next)).isEqualTo("VERIFIED");
+        assertThat(publish(old, next)).isEqualTo("OK");
+        assertThat(publish(old, "other")).isEqualTo("STALE_VERSION");
+
+        assertThat(ledger.idleAvailability(1, 21)).isZero();
+        fails("FULL", () -> ledger.reserve("student:3", "REGISTER", 1, "21", "full-after"));
+        fails("INELIGIBLE", () -> ledger.reserve("student:1", "REGISTER", 1, "22", "conflict-after"));
+        assertThat(ledger.waiting("student:2", 1, 21)).isTrue();
+        ledger.confirmed(ledger.reserve("student:2", "CANCEL_WAITLIST", 1, "21", "cancel-after"));
+        ledger.confirmed(ledger.reserve("student:1", "WITHDRAW", 1, reg.enrollmentId(), "withdraw-after"));
+        assertThat(ledger.idleAvailability(1, 21)).isOne();
+        ledger.confirmed(ledger.reserve("student:3", "REGISTER", 1, "21", "register-after"));
+        assertThat(ledger.idleAvailability(1, 21)).isZero();
+        assertThat(redis.opsForHash().get(p + "active:student:1", "21")).isEqualTo(reg.enrollmentId());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "missing-balance", "invented-balance", "missing-rule", "missing-round", "missing-class-member",
+            "missing-grant", "invented-grant", "wrong-type", "extra-student", "extra-active", "extra-occupied",
+            "extra-wait", "extra-enrollment", "wrong-release", "wrong-limit", "staged-lock"})
+    void rejectsIncompleteOrInventedSnapshot(String defect) {
+        String next = "broken";
+        String staged = "dhu:rt:v:" + next + ":";
+        String old = redis.opsForValue().get("dhu:rt:active");
+        redis.opsForZSet().add(p + "releases:1", "100", 100);
+        stageFixture(next);
+        redis.copy(p + "releases:1", staged + "releases:1", false);
+        switch (defect) {
+            case "missing-balance" -> redis.opsForHash().delete(staged + "available", "21");
+            case "invented-balance" -> redis.opsForHash().put(staged + "available", "21", "99");
+            case "missing-rule" -> redis.delete(staged + "class:22");
+            case "missing-round" -> redis.delete(staged + "round:1");
+            case "missing-class-member" -> redis.opsForSet().remove(staged + "classes:1", "21");
+            case "missing-grant" -> redis.delete(staged + "allow:22");
+            case "invented-grant" -> redis.opsForHash().put(staged + "allow:22", "phantom", "RW");
+            case "wrong-type" -> redis.opsForValue().set(staged + "allow:21", "RW");
+            case "extra-student" -> redis.opsForHash().putAll(staged + "student:phantom",
+                    java.util.Map.of("used", "0", "max", "100"));
+            case "extra-active" -> redis.opsForHash().put(staged + "active:student:1", "21", "ghost");
+            case "extra-occupied" -> redis.opsForHash().put(staged + "occupied:student:2", "mon-1", "ghost");
+            case "extra-wait" -> redis.opsForHash().put(staged + "wait:1:student:3", "21", "ghost");
+            case "extra-enrollment" -> redis.opsForHash().putAll(staged + "enrollment:ghost",
+                    java.util.Map.of("student", "student:1", "class", "21"));
+            case "wrong-release" -> redis.opsForZSet().add(staged + "releases:1", "100", 200);
+            case "wrong-limit" -> redis.opsForHash().put(staged + "student:student:1", "max", "999");
+            case "staged-lock" -> redis.opsForHash().put(staged + "withdraw-lock", "ghost", "ghost");
+            default -> throw new AssertionError(defect);
+        }
+        seal(next);
+        redis.opsForValue().set("dhu:rt:admissions-paused", "1");
+        assertThat(validateCutover(old, next)).isEqualTo("MISMATCH");
+        assertThat(publish(old, next)).isEqualTo("NOT_VERIFIED");
+        assertThat(redis.opsForValue().get("dhu:rt:active")).isEqualTo(old);
+    }
+
+    @Test
+    void firstPublishRequiresValidatedUsableSnapshot() {
+        redis.delete("dhu:rt:active");
+        String next = "initial";
+        String staged = "dhu:rt:v:" + next + ":";
+        redis.copy(p + "manifest", staged + "manifest", false);
+        seal(next);
+        assertThat(publish("", next)).isEqualTo("NOT_VERIFIED");
+        assertThat(validateCutover("", next)).isEqualTo("MISMATCH");
+        String good = "initialcomplete";
+        stageFixture(good);
+        seal(good);
+        assertThat(validateCutover("", good)).isEqualTo("VERIFIED");
+        assertThat(publish("", good)).isEqualTo("OK");
+        ledger.confirmed(ledger.reserve("student:1", "REGISTER", 1, "21", "initial-request"));
+        assertThat(ledger.idleAvailability(1, 21)).isZero();
+    }
+
+    @Test
+    void firstSnapshotChecksSourceInventoryAndRoundConfiguration() {
+        redis.delete("dhu:rt:active");
+        stageFixture("partial");
+        redis.delete("dhu:rt:v:partial:allow:22");
+        seal("partial");
+        assertThat(validateCutover("", "partial")).isEqualTo("MISMATCH");
+
+        stageFixture("invalid");
+        redis.opsForHash().put("dhu:rt:v:invalid:round:1", "withdraw", "HOLD");
+        seal("invalid");
+        assertThat(validateCutover("", "invalid")).isEqualTo("MISMATCH");
+        assertThat(redis.hasKey("dhu:rt:active")).isFalse();
+    }
+
+    @Test
+    void verifiedSnapshotCannotPublishAfterBalanceRepair() {
+        String old = redis.opsForValue().get("dhu:rt:active");
+        stageFixture("rebuilt");
+        seal("rebuilt");
+        redis.opsForValue().set("dhu:rt:admissions-paused", "1");
+        assertThat(validateCutover(old, "rebuilt")).isEqualTo("VERIFIED");
+        redis.opsForValue().set("dhu:rt:repair-generation", old);
+        assertThat(ledger.repairIdleAvailability(1, 21, 1, 2)).isTrue();
+        assertThat(publish(old, "rebuilt")).isEqualTo("NOT_VERIFIED");
+        assertThat(validateCutover(old, "rebuilt")).isEqualTo("MISMATCH");
+    }
+
+    void stageFixture(String version) {
+        String target = "dhu:rt:v:" + version + ":";
+        for (String suffix : List.of("manifest", "round:1", "classes:1", "class:21", "class:22",
+                "available", "allow:21", "allow:22")) {
+            assertThat(redis.copy(p + suffix, target + suffix, false)).isTrue();
+        }
+        for (int i = 0; i < 20; i++) {
+            String suffix = "student:student:" + i;
+            assertThat(redis.copy(p + suffix, target + suffix, false)).isTrue();
+        }
+    }
+
+    void seal(String version) {
+        redis.opsForValue().set("dhu:rt:v:" + version + ":ready", "1");
+    }
+
+    String publish(String old, String next) {
         var publish = new org.springframework.data.redis.core.script.DefaultRedisScript<String>();
         publish.setLocation(new org.springframework.core.io.ClassPathResource("realtime/publish-snapshot.lua"));
         publish.setResultType(String.class);
-        String old = redis.opsForValue().get("dhu:rt:active");
-        String next = "newversion";
-        String n = "dhu:rt:v:" + next + ":";
-        redis.opsForHash().putAll(n + "manifest", java.util.Map.of("term", "synthetic", "cutoff", "123",
-                "sourceSha256", "0".repeat(64)));
-        redis.opsForValue().set(n + "ready", "1");
-        assertThat(redis.execute(publish, List.of(), "stale", next)).isEqualTo("STALE_VERSION");
-        assertThat(redis.execute(publish, List.of(), old, next)).isEqualTo("NOT_PAUSED");
-        var reg = ledger.reserve("student:1", "REGISTER", 1, "21", "a");
-        redis.opsForValue().set("dhu:rt:admissions-paused", "1");
-        assertThat(redis.execute(publish, List.of(), old, next)).isEqualTo("BUSY");
-        fails("UNAVAILABLE", () -> ledger.reserve("student:2", "REGISTER", 1, "22", "a"));
-        ledger.confirmed(reg);
-        assertThat(redis.execute(publish, List.of(), old, next)).isEqualTo("NOT_VERIFIED");
-        assertThat(validateCutover(old, next)).isEqualTo("MISMATCH");
-
-        // Restage a fresh sealed candidate from the now-drained authoritative source.
-        String good = "completeversion";
-        String g = "dhu:rt:v:" + good + ":";
-        redis.opsForHash().putAll(g + "manifest", redis.opsForHash().entries(n + "manifest"));
-        for (int i = 0; i < 20; i++) {
-            String suffix = "student:student:" + i;
-            redis.opsForHash().putAll(g + suffix, redis.opsForHash().entries(p + suffix));
-        }
-        for (String suffix : List.of("active:student:1", "occupied:student:1", "enrollment:" + reg.enrollmentId())) {
-            redis.opsForHash().putAll(g + suffix, redis.opsForHash().entries(p + suffix));
-        }
-        redis.opsForValue().set(g + "ready", "1");
-        assertThat(validateCutover(old, good)).isEqualTo("VERIFIED");
-        assertThat(redis.execute(publish, List.of(), old, good)).isEqualTo("OK");
-        assertThat(redis.execute(publish, List.of(), old, next)).isEqualTo("STALE_VERSION");
-        assertThat(ledger.reserve("student:1", "REGISTER", 1, "21", "a").status()).isEqualTo("CONFIRMED");
+        return redis.execute(publish, List.of(), old, next);
     }
 
     String validateCutover(String old, String next) {
@@ -328,6 +439,119 @@ class RedisRealtimeLedgerTest {
         assertThat(ledger.idleAvailability(1, 21)).isEqualTo(2);
         redis.opsForHash().delete(p + "available", "21");
         assertThat(ledger.repairIdleAvailability(1, 21, 0, 2)).isFalse();
+    }
+
+    @org.junit.jupiter.api.Nested
+    class Compensation {
+        final String student = "student:1";
+
+        @Test
+        void anUnrelatedSqlEnvelopeWithTheSameIdCannotRejectOrAcknowledgeCompensation() throws Exception {
+            var event = ledger.reserve(student, "REGISTER", 1, "21", "a");
+            var json = new ObjectMapper();
+            var changes = java.util.Map.of("student", "student:2", "operation", "WITHDRAW", "roundId", "2",
+                    "target", "22", "teachingClassId", "22", "enrollmentId", "another-enrollment", "releaseAt", "1");
+            for (var change : changes.entrySet()) {
+                com.fasterxml.jackson.databind.node.ObjectNode fields = json.valueToTree(event);
+                fields.put(change.getKey(), change.getValue());
+                var mismatch = json.treeToValue(fields, Reservation.class);
+                fails("UNAVAILABLE", () -> ledger.rejected(mismatch));
+            }
+            assertThat(ledger.find(student, event.requestId()).status()).isEqualTo("PENDING");
+            ledger.rejected(event);
+            var wrongStudent = new Reservation(event.requestId(), "student:2", event.operation(), event.roundId(),
+                    event.target(), event.teachingClassId(), event.enrollmentId(), event.status(), event.releaseAt());
+            fails("UNAVAILABLE", () -> ledger.rejected(wrongStudent));
+            assertThat(ledger.idleAvailability(1, 21)).isOne();
+        }
+
+        @Test
+        void rejectedRegistrationReturnsOnlyItsOwnSeatCreditsAndTokensOnce() {
+            hash("student:" + student, "used", "30");
+            hash("occupied:" + student, "other-token", "existing-enrollment");
+            hash("class:21", "tokens", "mon-1,course-A");
+            hash("available", "21", "2");
+            var other = ledger.reserve("student:2", "REGISTER", 1, "21", "other");
+            var event = ledger.reserve(student, "REGISTER", 1, "21", "a");
+            ledger.rejected(event);
+            ledger.published(event); // an acknowledgement can arrive after compensation
+            ledger.rejected(event);
+            fails("UNAVAILABLE", () -> ledger.confirmed(event));
+            assertThat(ledger.reserve(student, "REGISTER", 1, "21", "a").status()).isEqualTo("REJECTED");
+            assertThat(ledger.pending(10)).containsExactly(other);
+            assertThat(redis.opsForSet().members("dhu:rt:unsettled")).containsExactly(other.requestId());
+            assertThat(redis.opsForHash().get(p + "unsettled-count", "21")).isEqualTo("1");
+            assertThat(redis.opsForHash().get(p + "available", "21")).isEqualTo("1");
+            assertThat(redis.opsForHash().get(p + "student:" + student, "used")).isEqualTo("30");
+            assertThat(redis.opsForHash().entries(p + "occupied:" + student))
+                    .containsOnly(java.util.Map.entry("other-token", "existing-enrollment"));
+            assertThat(redis.opsForHash().hasKey(p + "active:" + student, "21")).isFalse();
+            ledger.confirmed(other);
+            assertThat(ledger.idleAvailability(1, 21)).isOne();
+            var retry = ledger.reserve(student, "REGISTER", 1, "21", "new");
+            ledger.rejected(event);
+            ledger.confirmed(retry);
+            fails("UNAVAILABLE", () -> ledger.rejected(retry));
+            assertThat(ledger.idleAvailability(1, 21)).isZero();
+        }
+
+        @Test
+        void rejectedPublishedWithdrawalUnlocksTheEnrollmentWithoutReleasingIt() {
+            var registration = ledger.reserve(student, "REGISTER", 1, "21", "a");
+            ledger.confirmed(registration);
+            hash("round:1", "phase", "ADJUST", "withdraw", "HOLD");
+            long due = System.currentTimeMillis() + 60_000;
+            redis.opsForZSet().add(p + "releases:1", Long.toString(due), due);
+            var withdraw = ledger.reserve(student, "WITHDRAW", 1, registration.enrollmentId(), "b");
+            ledger.published(withdraw);
+            ledger.rejected(withdraw);
+            ledger.rejected(withdraw);
+            assertThat(ledger.find(student, withdraw.requestId()).status()).isEqualTo("REJECTED");
+            assertThat(ledger.idleAvailability(1, 21)).isZero();
+            assertThat(redis.opsForZSet().size("dhu:rt:holds")).isZero();
+            assertThat(redis.opsForHash().get(p + "student:" + student, "used")).isEqualTo("100");
+            assertThat(redis.opsForHash().get(p + "occupied:" + student, "mon-1"))
+                    .isEqualTo(registration.enrollmentId());
+            fails("UNAVAILABLE", () -> ledger.releaseCommitted(withdraw));
+            assertThat(ledger.reserve(student, "WITHDRAW", 1, registration.enrollmentId(), "c").status())
+                    .isEqualTo("PENDING");
+        }
+
+        @Test
+        void rejectedWaitlistOperationsUnlockWithoutChangingMembershipOrCapacity() {
+            hash("available", "21", "0");
+            var first = ledger.reserve(student, "WAITLIST", 1, "21", "a");
+            ledger.rejected(first);
+            assertThat(ledger.waiting(student, 1, 21)).isFalse();
+            var second = ledger.reserve(student, "WAITLIST", 1, "21", "b");
+            ledger.confirmed(second);
+            var cancel = ledger.reserve(student, "CANCEL_WAITLIST", 1, "21", "c");
+            ledger.published(cancel);
+            ledger.rejected(cancel);
+            assertThat(ledger.waiting(student, 1, 21)).isTrue();
+            assertThat(ledger.idleAvailability(1, 21)).isZero();
+            var retry = ledger.reserve(student, "CANCEL_WAITLIST", 1, "21", "d");
+            ledger.rejected(cancel);
+            ledger.confirmed(retry);
+            assertThat(ledger.waiting(student, 1, 21)).isFalse();
+        }
+
+        @Test
+        void rejectionRequiresOriginalGenerationAndOwnershipBeforeAnyUndo() {
+            var event = ledger.reserve(student, "REGISTER", 1, "21", "a");
+            String old = redis.opsForValue().get("dhu:rt:active");
+            redis.opsForValue().set("dhu:rt:v:new:ready", "1");
+            redis.opsForValue().set("dhu:rt:active", "new");
+            fails("UNAVAILABLE", () -> ledger.rejected(event));
+            redis.opsForValue().set("dhu:rt:active", old);
+            hash("occupied:" + student, "mon-1", "another-enrollment");
+            fails("UNAVAILABLE", () -> ledger.rejected(event));
+            assertThat(ledger.pending(10)).containsExactly(event);
+            assertThat(redis.opsForHash().get(p + "available", "21")).isEqualTo("0");
+            assertThat(redis.opsForHash().get(p + "student:" + student, "used")).isEqualTo("100");
+            assertThat(redis.opsForHash().get(p + "active:" + student, "21")).isEqualTo(event.enrollmentId());
+            assertThat(redis.opsForHash().get(p + "occupied:" + student, "mon-1")).isEqualTo("another-enrollment");
+        }
     }
 
     static void fails(String code, Runnable action) {

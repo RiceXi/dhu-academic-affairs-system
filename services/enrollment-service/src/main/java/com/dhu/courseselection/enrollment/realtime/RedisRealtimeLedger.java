@@ -73,6 +73,11 @@ public class RedisRealtimeLedger implements RealtimeLedger {
     }
 
     @Override
+    public void rejected(Reservation event) {
+        transition("rejected", event);
+    }
+
+    @Override
     public void releaseCommitted(Reservation withdrawal) {
         transition("release", withdrawal);
     }
@@ -102,7 +107,9 @@ public class RedisRealtimeLedger implements RealtimeLedger {
     }
 
     private void transition(String action, Reservation event) {
-        String result = run(TRANSITION, action, event.requestId());
+        String result = run(TRANSITION, action, event.requestId(), event.student(), event.operation(),
+                Long.toString(event.roundId()), event.target(), Long.toString(event.teachingClassId()),
+                event.enrollmentId(), event.releaseAt() == null ? "" : event.releaseAt().toString());
         if (!"OK".equals(result)) throw new RealtimeException(result);
     }
 
