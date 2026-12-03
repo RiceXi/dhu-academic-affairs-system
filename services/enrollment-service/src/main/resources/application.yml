@@ -25,6 +25,9 @@ management:
   metrics:
     tags:
       application: enrollment-service
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   prometheus:
     metrics:
       export:

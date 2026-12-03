@@ -1,0 +1,72 @@
+groups:
+  - name: academic-affairs-availability
+    rules:
+      - alert: AcademicAffairsServiceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Academic affairs service {{ $labels.job }} is unavailable"
+          description: "Prometheus has failed to scrape {{ $labels.job }} for more than two minutes."
+
+      - alert: AcademicAffairsHighServerErrorRate
+        expr: |
+          (
+            sum by (job) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            /
+            clamp_min(sum by (job) (rate(http_server_requests_seconds_count[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP 5xx rate on {{ $labels.job }}"
+          description: "The five-minute 5xx ratio is above 5%."
+
+      - alert: AcademicAffairsHighP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, job) (rate(http_server_requests_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High HTTP P95 latency on {{ $labels.job }}"
+          description: "The five-minute P95 server request latency is above one second."
+
+      - alert: AcademicAffairsRateLimitRejections
+        expr: sum by (job) (rate(http_server_requests_seconds_count{status="429"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sustained HTTP 429 responses on {{ $labels.job }}"
+          description: "More than one request per second is being rejected by rate limiting."
+
+  - name: academic-affairs-runtime
+    rules:
+      - alert: AcademicAffairsJvmHeapPressure
+        expr: |
+          (
+            sum by (job) (jvm_memory_used_bytes{area="heap"})
+            /
+            clamp_min(sum by (job) (jvm_memory_max_bytes{area="heap"}), 1)
+          ) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM heap pressure on {{ $labels.job }}"
+          description: "Heap usage has remained above 90% for ten minutes."
+
+      - alert: AcademicAffairsDatabasePoolSaturation
+        expr: max by (job) (hikaricp_connections_pending) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database connection pool saturation on {{ $labels.job }}"
+          description: "Requests have waited for an available database connection for five minutes."
