@@ -1,3 +1,5 @@
+import { parse, parseNumberAndBigInt } from "lossless-json";
+
 export interface Session {
   accessToken: string;
   refreshToken: string;
@@ -11,6 +13,13 @@ export interface Receipt {
   ruleVersion: string;
   submittedAt: string;
   traceId: string;
+}
+
+interface Envelope {
+  code?: string;
+  message?: string;
+  traceId?: string;
+  data?: any;
 }
 
 const errorHints: Record<string, string> = {
@@ -41,13 +50,10 @@ export function validId(value: string): boolean {
   return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
-function readInteger(key: string, value: unknown, context?: { source?: string }) {
-  if (!["roundId", "teachingClassId", "ruleVersion"].includes(key)) return value;
-  if (typeof value !== "number") throw new Error("回执编号格式异常");
-  // Modern browsers expose the original numeric literal even after Number rounding.
-  const digits = context?.source ?? (Number.isSafeInteger(value) ? String(value) : "");
-  if (!validId(digits)) throw new Error("回执编号超出当前浏览器可解析的范围");
-  return digits;
+function integerString(value: unknown): string {
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
+  throw new Error("回执编号格式异常");
 }
 
 async function post(path: string, body: string, token?: string) {
@@ -64,9 +70,9 @@ async function post(path: string, body: string, token?: string) {
   } catch {
     throw new ApiError("NETWORK", 0, "服务连接中断或超时，请检查连接后重试。");
   }
-  let envelope;
+  let envelope: Envelope | undefined;
   try {
-    envelope = JSON.parse(raw, readInteger);
+    envelope = parse(raw, null, parseNumberAndBigInt) as Envelope;
   } catch {
     // Gateways may send an empty body or HTML. Preserve HTTP status and trace below.
   }
@@ -98,9 +104,20 @@ export async function submitIntent(token: string, roundId: string, teachingClass
   // Both literals are validated decimal digits. JSON.stringify(Number(...)) would lose int64 precision.
   const body = `{"roundId":${roundId},"teachingClassId":${teachingClassId}}`;
   const { data, trace } = await post("/api/v1/enrollment/intents", body, token);
-  if (data?.status !== "SUBMITTED" || data.roundId !== roundId || data.teachingClassId !== teachingClassId ||
-      !data.ruleVersion || !trace || typeof data.submittedAt !== "string" || !Number.isFinite(Date.parse(data.submittedAt))) {
+  let receiptRound: string;
+  let receiptClass: string;
+  let ruleVersion: string;
+  try {
+    receiptRound = integerString(data?.roundId);
+    receiptClass = integerString(data?.teachingClassId);
+    ruleVersion = integerString(data?.ruleVersion);
+  } catch {
     throw new ApiError("INVALID_RECEIPT", 200, "回执未能核实，请使用相同编号重试。", trace);
   }
-  return { roundId, teachingClassId, ruleVersion: data.ruleVersion, submittedAt: data.submittedAt, traceId: trace };
+  if (data?.status !== "SUBMITTED" || receiptRound !== roundId || receiptClass !== teachingClassId ||
+      !validId(ruleVersion) || !trace || typeof data.submittedAt !== "string" ||
+      !Number.isFinite(Date.parse(data.submittedAt))) {
+    throw new ApiError("INVALID_RECEIPT", 200, "回执未能核实，请使用相同编号重试。", trace);
+  }
+  return { roundId, teachingClassId, ruleVersion, submittedAt: data.submittedAt, traceId: trace };
 }

@@ -38,6 +38,9 @@ importers:
       element-plus:
         specifier: 2.14.9
         version: 2.14.9(vue@3.5.46(typescript@5.9.3))
+      lossless-json:
+        specifier: 4.3.4
+        version: 4.3.4
       vue:
         specifier: 3.5.46
         version: 3.5.46(typescript@5.9.3)
@@ -423,6 +426,9 @@ packages:
 
   lodash@4.18.1:
     resolution: {integrity: sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==}
+
+  lossless-json@4.3.4:
+    resolution: {integrity: sha512-zfmBtt+IgL7aiem9qNhAmW8/kZOVzA0Y219UNj/FN7p21hQ4ZOghT4y9FzxQAm/64e4wi4jR7lBXUXy2IrjaMA==}
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -865,6 +871,8 @@ snapshots:
       lodash-es: 4.18.1
 
   lodash@4.18.1: {}
+
+  lossless-json@4.3.4: {}
 
   magic-string@0.30.21:
     dependencies:
