@@ -1,5 +1,7 @@
 # T13 第一次志愿提交契约
 
+成员 D 实现第二次选课、候补、集中退课和请求轮询时，请使用[实时选课联调说明](realtime-enrollment-guide.md)及其 OpenAPI。
+
 本次交付是 [#11](https://github.com/RiceXi/dhu-course-selection-system/issues/11) 的领域逻辑，入口为 `FirstRoundIntents.submit`。教学班契约仍依赖成员 C 的 [#7](https://github.com/RiceXi/dhu-course-selection-system/issues/7)。当前实现可在独立的选课服务内测试。
 
 | 输入 | 来源与约束 |

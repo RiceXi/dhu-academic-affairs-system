@@ -1,0 +1,566 @@
+openapi: 3.1.0
+info:
+  title: 成员 B 实时选课与退课 API
+  version: 1.0.0
+  description: 学生接口从平台 JWT 读取主体。写入同时要求 ROLE_STUDENT 和 enrollment:write，查询要求 ROLE_STUDENT 和 enrollment:read。教务名单与容量查询要求
+    ROLE_ADMIN 和 enrollment:read。
+security:
+- bearer: []
+paths:
+  /api/v1/enrollment/registrations:
+    post:
+      operationId: register
+      summary: 第二次实时选课或补选
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          $ref: '#/components/responses/AcceptedReceipt'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassCommand'
+  /api/v1/enrollment/withdrawals:
+    post:
+      operationId: withdraw
+      summary: 提交退课
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          $ref: '#/components/responses/AcceptedReceipt'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawCommand'
+  /api/v1/enrollment/waitlist:
+    post:
+      operationId: joinWaitlist
+      summary: 满额后加入候补
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          $ref: '#/components/responses/AcceptedReceipt'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassCommand'
+  /api/v1/enrollment/waitlist/cancellations:
+    post:
+      operationId: cancelWaitlist
+      summary: 取消本人已确认的候补
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          $ref: '#/components/responses/AcceptedReceipt'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassCommand'
+  /api/v1/enrollment/requests/{requestId}:
+    get:
+      operationId: getRequest
+      summary: 查询本人的异步请求
+      parameters:
+      - name: requestId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadReceipt'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/waitlist/{roundId}/{teachingClassId}:
+    get:
+      operationId: getMembership
+      summary: 查询本人已确认的候补状态
+      parameters:
+      - name: roundId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: teachingClassId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadMembership'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/enrollment/classes/{classId}/capacity:
+    get:
+      operationId: getCapacity
+      summary: 教务管理员查询已落库容量与占用
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadCapacity'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/enrollment/classes/{classId}/roster:
+    get:
+      operationId: getRoster
+      summary: 教务管理员分页读取有效选课名单
+      parameters:
+      - name: classId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 128
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 50
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadRoster'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 同一用户操作的所有重试复用相同键。
+      schema:
+        $ref: '#/components/schemas/Identifier'
+  schemas:
+    Identifier:
+      type: string
+      pattern: ^[A-Za-z0-9._-]{1,128}$
+    ClassCommand:
+      type: object
+      required:
+      - roundId
+      - teachingClassId
+      properties:
+        roundId:
+          type: integer
+          format: int64
+          minimum: 1
+        teachingClassId:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+    WithdrawCommand:
+      type: object
+      required:
+      - roundId
+      - enrollmentId
+      properties:
+        roundId:
+          type: integer
+          format: int64
+          minimum: 1
+        enrollmentId:
+          $ref: '#/components/schemas/Identifier'
+      additionalProperties: false
+    Receipt:
+      type: object
+      required:
+      - requestId
+      - operation
+      - roundId
+      - teachingClassId
+      - enrollmentId
+      - status
+      - releaseAt
+      properties:
+        requestId:
+          $ref: '#/components/schemas/Identifier'
+        operation:
+          enum:
+          - REGISTER
+          - WITHDRAW
+          - WAITLIST
+          - CANCEL_WAITLIST
+        roundId:
+          type: integer
+          format: int64
+          minimum: 1
+        teachingClassId:
+          type: integer
+          format: int64
+          minimum: 1
+        enrollmentId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          enum:
+          - PROCESSING
+          - ACCEPTED
+          - CONFIRMED
+          - NEED_RECONCILE
+        releaseAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+    Membership:
+      type: object
+      required:
+      - roundId
+      - teachingClassId
+      - waiting
+      properties:
+        roundId:
+          type: integer
+          format: int64
+          minimum: 1
+        teachingClassId:
+          type: integer
+          format: int64
+          minimum: 1
+        waiting:
+          type: boolean
+      additionalProperties: false
+    Capacity:
+      type: object
+      required:
+      - teachingClassId
+      - capacity
+      - occupied
+      - available
+      - activeEnrollments
+      - heldSeats
+      properties:
+        teachingClassId:
+          type: integer
+          format: int64
+          minimum: 1
+        capacity:
+          type: integer
+          minimum: 0
+        occupied:
+          type: integer
+          minimum: 0
+        available:
+          type: integer
+          minimum: 0
+        activeEnrollments:
+          type: integer
+          minimum: 0
+        heldSeats:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+    Entry:
+      type: object
+      required:
+      - enrollmentId
+      - studentSubject
+      properties:
+        enrollmentId:
+          type: string
+        studentSubject:
+          type: string
+      additionalProperties: false
+    Roster:
+      type: object
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Entry'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      additionalProperties: false
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - data
+      - traceId
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          type: 'null'
+        traceId:
+          type: string
+      additionalProperties: false
+  responses:
+    AcceptedReceipt:
+      description: Kafka 已确认接收，可查询最终结果。
+      headers:
+        X-Trace-Id:
+          schema:
+            type: string
+        Location:
+          schema:
+            type: string
+          description: 查询该请求最终状态的相对地址
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - code
+            - message
+            - data
+            - traceId
+            properties:
+              code:
+                const: OK
+              message:
+                type: string
+              data:
+                $ref: '#/components/schemas/Receipt'
+              traceId:
+                type: string
+            additionalProperties: false
+    Error:
+      description: 业务码、中文展示映射和重试条件见同目录实时选课联调说明。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ReadReceipt:
+      description: 查询成功
+      headers:
+        X-Trace-Id:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - code
+            - message
+            - data
+            - traceId
+            properties:
+              code:
+                const: OK
+              message:
+                type: string
+              data:
+                $ref: '#/components/schemas/Receipt'
+              traceId:
+                type: string
+            additionalProperties: false
+    ReadMembership:
+      description: 查询成功
+      headers:
+        X-Trace-Id:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - code
+            - message
+            - data
+            - traceId
+            properties:
+              code:
+                const: OK
+              message:
+                type: string
+              data:
+                $ref: '#/components/schemas/Membership'
+              traceId:
+                type: string
+            additionalProperties: false
+    ReadCapacity:
+      description: 查询成功
+      headers:
+        X-Trace-Id:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - code
+            - message
+            - data
+            - traceId
+            properties:
+              code:
+                const: OK
+              message:
+                type: string
+              data:
+                $ref: '#/components/schemas/Capacity'
+              traceId:
+                type: string
+            additionalProperties: false
+    ReadRoster:
+      description: 查询成功
+      headers:
+        X-Trace-Id:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+            - code
+            - message
+            - data
+            - traceId
+            properties:
+              code:
+                const: OK
+              message:
+                type: string
+              data:
+                $ref: '#/components/schemas/Roster'
+              traceId:
+                type: string
+            additionalProperties: false
