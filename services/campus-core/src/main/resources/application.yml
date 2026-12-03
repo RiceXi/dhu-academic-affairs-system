@@ -1,6 +1,6 @@
 server:
   port: ${SERVER_PORT:8080}
-  forward-headers-strategy: framework
+  forward-headers-strategy: none
 
 spring:
   application:
@@ -48,6 +48,9 @@ management:
   metrics:
     tags:
       application: campus-core
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   prometheus:
     metrics:
       export:
@@ -61,6 +64,14 @@ app:
       access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:15m}
     refresh-token:
       ttl: ${REFRESH_TOKEN_TTL:7d}
+      retention: ${REFRESH_TOKEN_CLEANUP_RETENTION:30d}
+      cleanup-cron: "${REFRESH_TOKEN_CLEANUP_CRON:0 0 3 * * *}"
+    rate-limit:
+      login-max-attempts: ${LOGIN_RATE_LIMIT:20}
+      refresh-max-attempts: ${REFRESH_RATE_LIMIT:30}
+      window: ${AUTH_RATE_LIMIT_WINDOW:1m}
+    client-ip:
+      trusted-proxies: ${AUTH_TRUSTED_PROXY_CIDRS:}
   bootstrap:
     enabled: ${BOOTSTRAP_ENABLED:false}
     admin-username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
