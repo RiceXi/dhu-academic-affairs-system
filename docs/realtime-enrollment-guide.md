@@ -15,7 +15,7 @@ Authorization: Bearer <开发环境学生令牌>
 {"roundId":101,"teachingClassId":205}
 ```
 
-HTTP 202 表示 Kafka 已确认接收。读取响应的 `Location` 或拼接 `/api/v1/enrollment/requests/{requestId}` 轮询本人请求。示例回执如下。
+新提交收到 HTTP 202 表示 Kafka 已确认接收。同键重试会返回原回执。收到非终态时，读取响应的 `Location` 或拼接 `/api/v1/enrollment/requests/{requestId}` 轮询本人请求。示例回执如下。
 
 ```json
 {
@@ -34,11 +34,14 @@ HTTP 202 表示 Kafka 已确认接收。读取响应的 `Location` 或拼接 `/a
 }
 ```
 
+错误响应的 `code` 用于程序判断，`message` 可直接展示给学生。例如，满额时返回 `ENROLLMENT_FULL` 和“教学班名额已满”。
+
 | 场景 | 页面行为 |
 |---|---|
 | 请求已发送，出现网络中断或 HTTP 503 | 保留同一幂等键、轮次和目标，按 `Retry-After` 退避重试。即使响应丢失，服务端也可能已经预占。 |
 | 查询返回 `PROCESSING` 或 `ACCEPTED` | 保持处理中，逐步延长轮询间隔。在刷新页面后可按回执继续查询。 |
 | `CONFIRMED` | 已持久化，可以刷新“我的选课”或候补状态。重复提交也可能直接拿到此状态。 |
+| `REJECTED` | 本次操作最终未生效，停止轮询，刷新当前选课或候补状态。同键重试可能直接拿到此状态。 |
 | `NEED_RECONCILE` | 显示“正在核对”，保留请求编号和 traceId，降低轮询频率。 |
 | 409 `ENROLLMENT_FULL` | 显示满额，允许学生主动尝试候补。候补确认后可查看、取消。正式的自动补位顺序需教务规则明确。 |
 | 409 `ENROLLMENT_WAITLIST_DISABLED`、`ENROLLMENT_ROUND_CLOSED` | 分别显示本轮未开放候补、轮次关闭。 |

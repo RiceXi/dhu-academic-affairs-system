@@ -8,6 +8,8 @@ public interface RealtimeLedger {
     List<Reservation> pending(int limit);
     void published(Reservation event);
     void confirmed(Reservation event);
+    /** Undo a reservation only after a durable rejection fences subsequent SQL processing of its ID. */
+    void rejected(Reservation event);
     void releaseCommitted(Reservation withdrawal);
     boolean waiting(String student, long roundId, long teachingClassId);
     Integer idleAvailability(long roundId, long teachingClassId);

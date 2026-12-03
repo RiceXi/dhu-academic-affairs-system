@@ -44,12 +44,74 @@ class DeliveryStoreTest {
     void redeliveryAfterCommitDoesNotRepeatWritesAndRequestIsOwnerScoped() {
         var original = event("A","S1","REGISTER","A",null);
         store.apply(original);
-        store.apply(original);
+        var replay = new RealtimeEvent(original.eventId(),original.eventType(),1,"2030-01-01T00:00:00Z",
+                "new-http-trace",original.aggregateId(),original.payload());
+        assertThat(store.apply(replay).event()).isEqualTo(original);
+        assertThatThrownBy(() -> store.apply(event("A","S2","REGISTER","A",null)))
+                .isInstanceOf(IllegalStateException.class);
         assertThat(occupied()).isEqualTo(1);
         assertThat(sql.queryForObject("SELECT used_credits FROM rt_student WHERE student_id='S1'",Integer.class)).isEqualTo(5);
         assertThat(store.find("S1","A").status()).isEqualTo("CONFIRMED");
         assertThat(store.find("S2","A")).isNull();
         assertThat(store.toSync(10)).hasSize(1);
+    }
+
+    @Test
+    void explicitDenialIsDurableAndRetriedWithoutReleasingTwice() {
+        var redis = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,redis,null,"events",10);
+        var denied = event("denied","S1","REGISTER","denied",null);
+        sql.update("UPDATE rt_permission SET can_register=FALSE WHERE student_id='S1' AND class_id=7");
+        doThrow(new RealtimeException("UNAVAILABLE")).doNothing().when(redis).rejected(denied.payload());
+        delivery.consume(store.encode(denied));
+        assertThat(store.find("S1","denied").status()).isEqualTo("REJECTED");
+        assertThat(store.find("S2","denied")).isNull();
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_enrollment",Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT redis_synced FROM rt_event",Boolean.class)).isFalse();
+        sql.update("UPDATE rt_event SET sync_after=0");
+        delivery.reconcileCommitted();
+        assertThat(store.toSync(10)).isEmpty();
+        sql.update("UPDATE rt_permission SET can_register=TRUE WHERE student_id='S1' AND class_id=7");
+        delivery.consume(store.encode(RealtimeEvent.from(denied.payload())));
+        verify(redis,times(3)).rejected(denied.payload());
+        verify(redis,never()).confirmed(any());
+        assertThat(occupied()).isZero();
+    }
+
+    @Test
+    void simultaneousRedeliveryAndTerminalRejectionAgreeOnOneSqlDecision() throws Exception {
+        var original = event("race","S1","REGISTER","race",null);
+        var gate = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var apply = pool.submit(() -> { gate.await(); return store.apply(original); });
+            var reject = pool.submit(() -> { gate.await(); return store.decide(original,true); });
+            gate.countDown();
+            var winner = apply.get(5,TimeUnit.SECONDS);
+            assertThat(reject.get(5,TimeUnit.SECONDS)).isEqualTo(winner);
+            assertThat(occupied()).isEqualTo(winner.rejected() ? 0 : 1);
+            assertThat(store.toSync(10)).containsExactly(winner);
+        }
+    }
+
+    @Test
+    void approvedDeadLetterRejectionCannotUndoACommitAndBlocksLateDelivery() {
+        var redis = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,redis,null,"events",10);
+        var winner = event("winner","S1","REGISTER","winner",null);
+        var denied = event("decline","S2","REGISTER","decline",null);
+        store.apply(winner);
+        store.recordDeadLetter("dlt:0:1",winner);
+        store.recordDeadLetter("dlt:0:2",denied);
+        sql.update("UPDATE rt_repair SET reason='REJECT_REQUESTED'");
+        delivery.repair();
+        assertThat(store.apply(denied).rejected()).isTrue();
+        assertThat(store.find("S1","winner").status()).isEqualTo("CONFIRMED");
+        assertThat(store.find("S2","decline").status()).isEqualTo("REJECTED");
+        assertThat(occupied()).isOne();
+        delivery.reconcileCommitted();
+        verify(redis).confirmed(winner.payload());
+        verify(redis).rejected(denied.payload());
     }
 
     @Test

@@ -64,17 +64,18 @@ public class RealtimeDelivery {
     void consume(String json) {
         var event = store.decode(json);
         try {
-            store.apply(event);
-            sync(event);
+            sync(store.apply(event));
         } catch (RuntimeException unavailable) {
             // The container may log retry failures. Do not propagate SQL diagnostics containing student identifiers.
             throw new IllegalStateException("Enrollment delivery requires retry");
         }
     }
 
-    private void sync(RealtimeEvent event) {
+    private void sync(DeliveryStore.Decision decision) {
+        RealtimeEvent event = decision.event();
         try {
-            redis.confirmed(event.payload());
+            if (decision.rejected()) redis.rejected(event.payload());
+            else redis.confirmed(event.payload());
         } catch (RuntimeException unavailable) {
             store.syncLater(event.eventId(),System.currentTimeMillis()+5000);
             return;
@@ -126,7 +127,7 @@ public class RealtimeDelivery {
         long now = System.currentTimeMillis();
         for (var item : store.pendingRepairs(now,BATCH)) {
             try {
-                store.apply(item.event());
+                store.decide(item.event(),item.rejectRequested());
             } catch (RuntimeException unresolved) {
                 store.deferRepair(item.key(),now+60000);
                 continue;

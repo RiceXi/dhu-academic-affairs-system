@@ -55,6 +55,15 @@ class DeliveryBrokerIntegrationTest {
     @Test
     void durableCommitRedisRecoveryAndDltRedrive() throws Exception {
         var sql = new JdbcTemplate(source);
+        assertThat(sql.queryForObject("""
+                SELECT COLLATION_NAME FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rt_student' AND COLUMN_NAME='student_id'
+                """,String.class)).isEqualTo("utf8mb4_0900_bin");
+        assertThat(sql.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE()
+                AND REFERENCED_TABLE_NAME='rt_student' AND REFERENCED_COLUMN_NAME='student_id'
+                AND TABLE_NAME IN ('rt_permission','rt_enrollment','rt_waitlist')
+                """,Integer.class)).isEqualTo(3);
         long classId = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
         String student = UUID.randomUUID().toString();
         String id = UUID.randomUUID().toString();
@@ -83,5 +92,17 @@ class DeliveryBrokerIntegrationTest {
                 assertThat(sql.queryForObject("SELECT redis_synced FROM rt_event WHERE event_id=?",Boolean.class,id)).isTrue());
         assertThat(sql.queryForObject("SELECT occupied FROM rt_class WHERE class_id=?",Integer.class,classId)).isOne();
         assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_enrollment WHERE enrollment_id=?",Integer.class,id)).isOne();
+
+        // An explicit policy denial makes a durable decision even when the same event is sent again.
+        sql.update("UPDATE rt_permission SET can_withdraw=FALSE WHERE student_id=? AND class_id=?",student,classId);
+        String withdrawalId = UUID.randomUUID().toString();
+        var withdrawal = new Reservation(withdrawalId,student,"WITHDRAW",1,id,classId,id,"PENDING",null);
+        delivery.publish(withdrawal);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(delivery.find(student,withdrawalId)).isNotNull()
+                    .extracting(Reservation::status).isEqualTo("REJECTED");
+            verify(redis,atLeastOnce()).rejected(withdrawal);
+        });
+        assertThat(sql.queryForObject("SELECT active FROM rt_enrollment WHERE enrollment_id=?",Boolean.class,id)).isTrue();
     }
 }

@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -75,6 +77,41 @@ class RealtimeHttpTest {
         submit(BODY, "demo-key").andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "1")).andExpect(jsonPath("$.traceId").value("test-trace"));
         verifyNoInteractions(delivery);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "FULL,409,ENROLLMENT_FULL,教学班名额已满",
+            "ROUND_CLOSED,409,ENROLLMENT_ROUND_CLOSED,当前轮次未开放或已截止",
+            "CONFLICT,409,ENROLLMENT_CONFLICT,请求与当前选课状态或已有幂等请求冲突",
+            "WAITLIST_DISABLED,409,ENROLLMENT_WAITLIST_DISABLED,本轮未开放候补",
+            "INELIGIBLE,422,ENROLLMENT_INELIGIBLE,不符合本轮教学班的选课条件",
+            "RATE_LIMITED,429,ENROLLMENT_RATE_LIMITED,请求过于频繁，请稍后重试",
+            "NOT_FOUND,404,COMMON_404,请求的资源不存在",
+            "FORBIDDEN,403,AUTH_403,没有访问权限",
+            "UNAVAILABLE,503,ENROLLMENT_UNAVAILABLE,选课服务暂不可用，请稍后重试",
+            "UNKNOWN,503,ENROLLMENT_UNAVAILABLE,选课服务暂不可用，请稍后重试"
+    })
+    void realtimeErrorsHaveStableCodesAndLocalizedMessages(String reason, int httpStatus, String code, String message)
+            throws Exception {
+        when(ledger.reserve("demo", "REGISTER", 3, "4", "demo-key")).thenThrow(new RealtimeException(reason));
+        submit(BODY, "demo-key").andExpect(status().is(httpStatus))
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.message").value(message));
+    }
+
+    @Test
+    void rejectedReceiptIsFinalForQueriesAndSameKeyReplays() throws Exception {
+        var rejected = new Reservation("demo-id", "demo", "REGISTER", 3, "4", 4, "demo-id", "REJECTED", null);
+        when(ledger.reserve("demo", "REGISTER", 3, "4", "demo-key")).thenReturn(rejected);
+        submit(BODY, "demo-key").andExpect(status().isAccepted())
+                .andExpect(header().string("Location", BASE + "/requests/demo-id"))
+                .andExpect(jsonPath("$.data.status").value("REJECTED"));
+        when(ledger.find("demo", "demo-id")).thenReturn(rejected);
+        read("/requests/demo-id").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REJECTED"));
+        verifyNoInteractions(delivery);
+        when(ledger.find("demo", "demo-id")).thenReturn(EVENT);
+        when(delivery.find("demo", "demo-id")).thenReturn(rejected);
+        read("/requests/demo-id").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REJECTED"));
     }
 
     @Test

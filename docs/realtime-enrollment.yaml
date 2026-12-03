@@ -326,10 +326,12 @@ components:
         enrollmentId:
           $ref: '#/components/schemas/Identifier'
         status:
+          description: CONFIRMED 与 REJECTED 均为终态。REJECTED 表示该次业务操作最终未生效。
           enum:
           - PROCESSING
           - ACCEPTED
           - CONFIRMED
+          - REJECTED
           - NEED_RECONCILE
         releaseAt:
           type:
@@ -421,8 +423,10 @@ components:
       properties:
         code:
           type: string
+          description: 供客户端判断错误类型的稳定标识。
         message:
           type: string
+          description: 可直接展示给用户的中文错误说明。
         data:
           type: 'null'
         traceId:
@@ -430,7 +434,7 @@ components:
       additionalProperties: false
   responses:
     AcceptedReceipt:
-      description: Kafka 已确认接收，可查询最终结果。
+      description: 新提交表示 Kafka 已确认接收。同键重试返回原回执，可能已是 CONFIRMED 或 REJECTED。
       headers:
         X-Trace-Id:
           schema:
