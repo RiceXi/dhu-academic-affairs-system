@@ -86,7 +86,7 @@ public class RealtimeController {
                 default -> throw e;
             }
         }
-        if (cached != null && "CONFIRMED".equals(cached.status())) {
+        if (cached != null && ("CONFIRMED".equals(cached.status()) || "REJECTED".equals(cached.status()))) {
             return success(Receipt.of(cached, cached.status()));
         }
         Reservation durable = delivery.find(jwt.getSubject(), requestId);

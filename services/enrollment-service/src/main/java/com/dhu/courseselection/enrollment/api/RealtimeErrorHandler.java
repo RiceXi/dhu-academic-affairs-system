@@ -28,22 +28,19 @@ class RealtimeErrorHandler {
 
     @ExceptionHandler(RealtimeException.class)
     ResponseEntity<ApiResponse<Void>> failure(RealtimeException e) {
-        int status = switch (e.code()) {
-            case "FULL", "ROUND_CLOSED", "CONFLICT", "WAITLIST_DISABLED" -> 409;
-            case "INELIGIBLE" -> 422;
-            case "RATE_LIMITED" -> 429;
-            case "NOT_FOUND" -> 404;
-            case "FORBIDDEN" -> 403;
-            default -> 503;
+        ErrorCode code = switch (e.code()) {
+            case "FULL" -> ErrorCode.ENROLLMENT_FULL;
+            case "ROUND_CLOSED" -> ErrorCode.ENROLLMENT_ROUND_CLOSED;
+            case "CONFLICT" -> ErrorCode.ENROLLMENT_CONFLICT;
+            case "WAITLIST_DISABLED" -> ErrorCode.ENROLLMENT_WAITLIST_DISABLED;
+            case "INELIGIBLE" -> ErrorCode.ENROLLMENT_INELIGIBLE;
+            case "RATE_LIMITED" -> ErrorCode.ENROLLMENT_RATE_LIMITED;
+            case "NOT_FOUND" -> ErrorCode.NOT_FOUND;
+            case "FORBIDDEN" -> ErrorCode.FORBIDDEN;
+            default -> ErrorCode.ENROLLMENT_UNAVAILABLE;
         };
-        String code = switch (status) {
-            case 404 -> "COMMON_404";
-            case 403 -> "AUTH_403";
-            case 503 -> "ENROLLMENT_UNAVAILABLE";
-            default -> "ENROLLMENT_" + e.code();
-        };
-        var response = ResponseEntity.status(status);
-        if (status == 429 || status == 503) response.header("Retry-After", "1");
-        return response.body(new ApiResponse<>(code, code, null, TraceIdFilter.currentTraceId()));
+        var response = ResponseEntity.status(code.httpStatus());
+        if (code.httpStatus() == 429 || code.httpStatus() == 503) response.header("Retry-After", "1");
+        return response.body(ApiResponse.error(code, code.defaultMessage(), TraceIdFilter.currentTraceId()));
     }
 }
