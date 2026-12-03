@@ -10,7 +10,7 @@
 
 | Redis 键（均含前缀 p） | 类型、字段及含义 |
 |---|---|
-| `manifest` | HASH。至少含 `term`、`cutoff`、`sourceSha256`。来源哈希为 64 位十六进制。 |
+| `manifest` | HASH。至少含 `term`、`cutoff`、`sourceSha256`。来源哈希为 64 位十六进制。首次开账另需 `initialEntries`，从独立来源清单计算业务 HASH 字段数、SET 成员数和 ZSET 成员数的总和，排除 manifest、标志及校验进度。 |
 | `round:<round>` | HASH。 `phase=SECOND/ADJUST`，`opens`、`closes` 为左闭右开区间的 Unix 毫秒。 `withdraw=DIRECT/HOLD/DISABLED`，`waitlist=0/1`。SECOND 禁止 HOLD。可选 `rateLimit` 是每个主体首次新请求起一秒内的请求上限，默认 60。有效的同键重放优先返回原收据。 |
 | `classes:<round>` | SET，本轮开放的教学班 ID。可在同一学期多轮共享同一教学班。 |
 | `class:<class>` | HASH。`cost` 是学分乘 100 后的非负整数。`tokens` 是互斥项列表，以逗号分隔，元素使用字母、数字、点、短横或下划线。没有互斥项时显式写空串。教务依据决定同课互斥和周次节次冲突的具体编码。 |
@@ -24,31 +24,39 @@
 | `releases:<round>` | ZSET，score 和 member 均为一个集中释放的 Unix 毫秒时刻。按教务批准的日历导入。每次退课固化当时 Redis 服务端时间之后首个时刻；没有下一时刻时拒绝受理。 |
 | `ready` | STRING。`1` 表示导入方已验证完整性，可供发布。只有部分数据时不得置位。 |
 
-替换当前代前先 `SET dhu:rt:admissions-paused 1`。工作进程继续发送、确认和释放旧记录。等未结请求、待释放占用清零后，按同一最终事实截止位置生成和校验新代。检查教学班容量、有效关系、学分、冲突占用、轮次时间和 SQL 初始基线；确认所有写入成功，用 `SET <p>ready 1` 封存。首次发布可以直接执行发布命令。替换已有代时先重复调用校验脚本，直到返回 `VERIFIED`：
+首次开账时，导入方根据同一来源清单和 SQL 截止位置逐项核对教学班、余额、学生、授权、有效选课、已计学分、占用与候补。把该清单的总条目数写入 `manifest.initialEntries`。总数可发现漏导整类数据，无法代替来源逐项对账。每个已导入轮次须列出至少一个教学班，HOLD 轮次须有释放日历。允许某个教学班没有任何学生获授权。
+
+运行中更换快照时，先执行 `SET dhu:rt:admissions-paused 1`。工作进程继续发送、确认和释放旧记录。等未结请求和待释放占用清零后，从同一学期的最终事实生成新代。**热切换仅用于等价重建**，须保留原有轮次、规则、学生学分上限、授权、释放日历、实时余额、有效关系、历史选课归属、占用和候补。余额偏差先走下文的受控修复。需要变更轮次、教务规则或学期时，另行组织停服迁移，由教务核准来源，按新规则重算并对账，再验收开放。本命令不会执行该迁移。保留旧代、全局幂等映射和收据，禁止通过删除 active 指针冒充首次发布。
+
+导入完成后用 `SET <p>ready 1` 封存新代。校验和发布期间，导入方必须停止写该代。导入方只写表中列出的键；`cutover`、`cutover-keys`、`cutover-seen` 为校验脚本专用。首次开账和热切换均先重复执行：
 
 ```sh
 redis-cli --eval services/enrollment-service/src/main/resources/realtime/validate-cutover.lua , old_version new_version
 ```
 
-每次 `MORE` 都保留本次检查进度。脚本分页对照旧代每名学生的已计学分、有效选课、互斥占用、已确认候补，以及新代选课 ID 的学生和教学班归属。缺失的学生状态会返回 `MISMATCH`，请从权威事实另建一个新代并重新校验。检查过程中恢复受理或更正余额后，后续写入会改变修订号，旧证明无法用于发布。完成后执行：
+首次开账时将两个命令中的 `old_version` 都替换为 `''`。返回 `MORE` 表示进度已保存。脚本每次扫描一个键空间页和至多一个集合页（Redis 的 `COUNT 100` 是提示值，紧凑编码可能一次返回整个集合）。首次发布校验数据格式、关联键与初始清单条目数。热切换同时从旧代检查键是否遗漏，从新代检查多余键、类型、字段数及每个字段值、集合成员和释放时间分值。旧代已排空的请求计数及发布标记由运行时管理，新代不得预置锁或在途计数。返回 `MISMATCH` 时保留原状态，依据权威事实另建新代。校验后若旧代发生新的受理或受控余额修复，发布时会核对修订号并拒绝过期证明。
+
+只有得到 `VERIFIED` 后才执行：
 
 ```sh
 redis-cli --eval services/enrollment-service/src/main/resources/realtime/publish-snapshot.lua , old_version new_version
 ```
 
-第一次发布时用空字符串代替 old_version。返回 `OK` 才完成切换。脚本检查原版本、暂停标志、快照声明及积压，以一次操作切换和恢复受理。若返回 `BUSY`，保留旧代直到未结事件和延迟占用得到处理。旧代永不复用。健康的新进程可使用同一个 Redis 延续热账本、幂等键和 outbox。Redis 整库丢失时，须先恢复 Redis 持久化镜像、收据、未结事件及释放持有人的映射，再用 SQL 和可重放事件对账；当前不包含整库丢失的自动重建器。
+返回 `OK` 才完成发布。脚本原子核对当前代、暂停条件、来源声明、积压和本版校验证明，然后切换并恢复受理。返回 `BUSY` 时等待未结事件和延迟占用处理完成。旧代永不复用。健康的新进程可使用同一个 Redis 延续热账本、幂等键和 outbox。Redis 整库丢失时，须先恢复 Redis 持久化镜像、收据、未结事件及释放持有人的映射，再用 SQL 和可重放事件对账；当前不包含整库丢失的自动重建器。
 
 ## 合成夹具示例
 
 以下 Redis CLI 命令对应一名合成学生与一个无预置选课的空班。示例时间为毫秒，运行者按测试窗口设置 opens/closes。生产导入还需要在同一次数据交接中建立 SQL 基线。
 
 ```text
+HSET dhu:rt:v:demo1:manifest term synthetic cutoff fixture-1 sourceSha256 0000000000000000000000000000000000000000000000000000000000000000 initialEntries 12
 HSET dhu:rt:v:demo1:round:1 phase SECOND opens 0 closes 4102444800000 withdraw DIRECT waitlist 1
 SADD dhu:rt:v:demo1:classes:1 21
 HSET dhu:rt:v:demo1:class:21 cost 150 tokens course-DEMO,week01-mon-1
 HSET dhu:rt:v:demo1:available 21 1
 HSET dhu:rt:v:demo1:student:synthetic-A used 0 max 600
 HSET dhu:rt:v:demo1:allow:21 synthetic-A RW
+SET dhu:rt:v:demo1:ready 1
 ```
 
 ## 决策和恢复边界
