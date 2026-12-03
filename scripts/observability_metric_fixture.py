@@ -67,7 +67,7 @@ def handler_for(metrics):
 
 
 def start_server(port):
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler_for(METRICS[port]))
+    server = ThreadingHTTPServer(("0.0.0.0", port), handler_for(METRICS[port]))
     Thread(target=server.serve_forever, daemon=True).start()
     return server
 
