@@ -13,7 +13,6 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.regex.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -106,37 +105,6 @@ public class RealtimeController {
                 ledger.waiting(jwt.getSubject(), roundId, teachingClassId)));
     }
 
-    @ExceptionHandler(DataAccessException.class)
-    ResponseEntity<ApiResponse<Void>> storeUnavailable() {
-        return failure(new RealtimeException("UNAVAILABLE"));
-    }
-
-    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
-    ResponseEntity<ApiResponse<Void>> invalidPath() {
-        return ResponseEntity.badRequest().body(ApiResponse.error(ErrorCode.VALIDATION_ERROR,
-                ErrorCode.VALIDATION_ERROR.defaultMessage(), TraceIdFilter.currentTraceId()));
-    }
-
-    @ExceptionHandler(RealtimeException.class)
-    ResponseEntity<ApiResponse<Void>> failure(RealtimeException e) {
-        int status = switch (e.code()) {
-            case "FULL", "ROUND_CLOSED", "CONFLICT", "WAITLIST_DISABLED" -> 409;
-            case "INELIGIBLE" -> 422;
-            case "RATE_LIMITED" -> 429;
-            case "NOT_FOUND" -> 404;
-            case "FORBIDDEN" -> 403;
-            default -> 503;
-        };
-        String code = switch (status) {
-            case 404 -> "COMMON_404";
-            case 403 -> "AUTH_403";
-            case 503 -> "ENROLLMENT_UNAVAILABLE";
-            default -> "ENROLLMENT_" + e.code();
-        };
-        var response = ResponseEntity.status(status);
-        if (status == 429 || status == 503) response.header("Retry-After", "1");
-        return response.body(new ApiResponse<>(code, code, null, TraceIdFilter.currentTraceId()));
-    }
 
     private static long positive(JsonNode node) {
         if (!node.isIntegralNumber() || !node.canConvertToLong() || node.longValue() <= 0) throw invalid();

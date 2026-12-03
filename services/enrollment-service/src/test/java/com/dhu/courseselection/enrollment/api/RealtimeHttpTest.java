@@ -110,6 +110,19 @@ class RealtimeHttpTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void adminQueryRejectsMalformedCursorLimitAndReportsDatabaseDowntime() throws Exception {
+        String url = "/api/v1/admin/enrollment/classes/4/roster";
+        String token = bearer("ROLE_ADMIN", "enrollment:read");
+        mvc.perform(get(url).header("Authorization", token).param("limit", "invalid"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON_400"));
+        when(source.getConnection()).thenThrow(new java.sql.SQLException("fixture unavailable"));
+        mvc.perform(get(url).header("Authorization", token))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(jsonPath("$.code").value("ENROLLMENT_UNAVAILABLE"));
+    }
+
     private ResultActions submit(String body, String key) throws Exception {
         var req = post(BASE + "/registrations").contentType("application/json").content(body)
                 .header("Authorization", bearer("ROLE_STUDENT","enrollment:write")).header("X-Trace-Id", "test-trace");
