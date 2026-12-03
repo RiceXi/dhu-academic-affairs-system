@@ -1,8 +1,17 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+
 server:
   port: ${SERVER_PORT:8081}
   forward-headers-strategy: framework
 
 management:
+  health:
+    redis:
+      enabled: ${enrollment.realtime.enabled:false}
   endpoints:
     web:
       exposure:
