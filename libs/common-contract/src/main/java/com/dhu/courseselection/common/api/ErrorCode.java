@@ -6,6 +6,7 @@ public enum ErrorCode {
     INVALID_CREDENTIALS("AUTH_401_CREDENTIALS", "用户名或密码错误", 401),
     INVALID_REFRESH_TOKEN("AUTH_401_REFRESH", "刷新令牌无效或已过期", 401),
     FORBIDDEN("AUTH_403", "没有访问权限", 403),
+    RATE_LIMITED("COMMON_429", "请求过于频繁", 429),
     NOT_FOUND("COMMON_404", "请求的资源不存在", 404),
     CONFLICT("COMMON_409", "请求与当前资源状态冲突", 409),
     ENROLLMENT_ROUND_CLOSED("ENROLLMENT_ROUND_CLOSED", "当前轮次未开放或已截止", 409),
