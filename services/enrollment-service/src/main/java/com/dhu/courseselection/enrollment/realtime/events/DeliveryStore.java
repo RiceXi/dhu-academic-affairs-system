@@ -54,8 +54,11 @@ final class DeliveryStore {
     }
 
     Reservation find(String student, String id) {
-        var confirmed = events("SELECT event_json FROM rt_event WHERE student_id=? AND event_id=?", student,id);
-        if (!confirmed.isEmpty()) return ownedStatus(confirmed.getFirst(),student,"CONFIRMED");
+        var committed = decisions("SELECT event_json,rejected FROM rt_event WHERE student_id=? AND event_id=?",student,id);
+        if (!committed.isEmpty()) {
+            Decision decision = committed.getFirst();
+            return ownedStatus(decision.event(),student,decision.rejected() ? "REJECTED" : "CONFIRMED");
+        }
         var repairs = events("SELECT event_json FROM rt_repair WHERE student_id=? AND event_id=? AND resolved=FALSE LIMIT 1",student,id);
         return repairs.isEmpty() ? null : ownedStatus(repairs.getFirst(),student,"NEED_RECONCILE");
     }
@@ -64,34 +67,59 @@ final class DeliveryStore {
         return event.payload().student().equals(student) ? event.status(status) : null;
     }
 
-    void apply(RealtimeEvent e) {
-        // This read is just a fast path. The primary key serializes concurrent deliveries.
-        if (alreadyApplied(e)) return;
+    record Decision(RealtimeEvent event, boolean rejected) {}
+
+    private List<Decision> decisions(String query, Object... args) {
+        return sql.query(query, (rs, i) -> new Decision(decode(rs.getString(1)),rs.getBoolean(2)), args);
+    }
+
+    Decision apply(RealtimeEvent e) {
+        return decide(e,false);
+    }
+
+    // A verified operator rejection competes for the same event PK as every queued or late delivery.
+    Decision decide(RealtimeEvent e, boolean rejectRequested) {
+        Decision previous = previousDecision(e);
+        if (previous != null) return previous;
         try {
-            tx.executeWithoutResult(ignored -> {
-                sql.update("INSERT INTO rt_event(event_id,student_id,trace_id,event_json) VALUES (?,?,?,?)",
-                        e.eventId(),e.payload().student(),e.traceId(),encode(e));
-                applyBusiness(e.payload());
+            return tx.execute(ignored -> {
+                sql.update("INSERT INTO rt_event(event_id,student_id,trace_id,event_json,rejected) VALUES (?,?,?,?,?)",
+                        e.eventId(),e.payload().student(),e.traceId(),encode(e),rejectRequested);
+                if (rejectRequested) return new Decision(e,true);
+                boolean accepted = applyBusiness(e.payload());
+                if (!accepted) sql.update("UPDATE rt_event SET rejected=TRUE WHERE event_id=?",e.eventId());
+                return new Decision(e,!accepted);
             });
         } catch (DuplicateKeyException duplicate) {
-            if (!alreadyApplied(e)) throw duplicate;
+            Decision winner = previousDecision(e);
+            if (winner == null) throw duplicate;
+            return winner;
         }
     }
 
-    private boolean alreadyApplied(RealtimeEvent incoming) {
-        var prior = events("SELECT event_json FROM rt_event WHERE event_id=?",incoming.eventId());
-        if (prior.isEmpty()) return false;
-        // Retry envelopes can have different trace/timestamps. Only immutable business input is compared.
-        require(prior.getFirst().status("CONFIRMED").equals(incoming.status("CONFIRMED")));
-        return true;
+    private Decision previousDecision(RealtimeEvent incoming) {
+        var prior = decisions("SELECT event_json,rejected FROM rt_event WHERE event_id=?",incoming.eventId());
+        if (prior.isEmpty()) return null;
+        Decision winner = prior.getFirst();
+        // Every v1 event has a PENDING payload. Its identity excludes transport timestamps and tracing.
+        require(winner.event().payload().equals(incoming.payload()));
+        return winner;
     }
 
-    private void applyBusiness(Reservation r) {
+    private boolean applyBusiness(Reservation r) {
         var students = sql.queryForList("SELECT student_id FROM rt_student WHERE student_id=? FOR UPDATE",String.class,r.student());
         require(students.size() == 1 && students.getFirst().equals(r.student()));
         var costs = sql.queryForList("SELECT credit_cost FROM rt_class WHERE class_id=? FOR UPDATE",Integer.class,r.teachingClassId());
         require(costs.size() == 1);
         int cost = costs.getFirst();
+        if (!r.operation().equals("CANCEL_WAITLIST")) {
+            var grants = sql.query("""
+                    SELECT can_register,can_withdraw FROM rt_permission WHERE student_id=? AND class_id=?
+                    """, (rs,i) -> rs.getBoolean(r.operation().equals("WITHDRAW") ? 2 : 1),
+                    r.student(),r.teachingClassId());
+            require(grants.size() == 1); // An incomplete baseline requires reconciliation.
+            if (!grants.getFirst()) return false; // Frozen SQL policy explicitly forbids this operation.
+        }
         switch (r.operation()) {
             case "REGISTER" -> {
                 checkRegistrationRules(r);
@@ -102,7 +130,6 @@ final class DeliveryStore {
                         r.enrollmentId(),r.student(),r.roundId(),r.teachingClassId());
             }
             case "WITHDRAW" -> {
-                require(count("SELECT COUNT(*) FROM rt_permission WHERE student_id=? AND class_id=? AND can_withdraw=TRUE",r.student(),r.teachingClassId()) == 1);
                 require(sql.update("UPDATE rt_enrollment SET active=FALSE WHERE enrollment_id=? AND student_id=? AND class_id=? AND active=TRUE",
                         r.enrollmentId(),r.student(),r.teachingClassId()) == 1);
                 if (cost != 0) require(sql.update("UPDATE rt_student SET used_credits=used_credits-? WHERE student_id=? AND used_credits>=?",cost,r.student(),cost) == 1);
@@ -110,8 +137,6 @@ final class DeliveryStore {
                 else sql.update("INSERT INTO rt_release(withdrawal_id,class_id,due_at) VALUES (?,?,?)",r.requestId(),r.teachingClassId(),r.releaseAt());
             }
             case "WAITLIST" -> {
-                require(count("SELECT COUNT(*) FROM rt_permission WHERE student_id=? AND class_id=? AND can_register=TRUE",
-                        r.student(),r.teachingClassId()) == 1);
                 sql.update("INSERT INTO rt_waitlist(student_id,round_id,class_id,join_id) VALUES (?,?,?,?)",
                         r.student(),r.roundId(),r.teachingClassId(),r.enrollmentId());
             }
@@ -119,10 +144,10 @@ final class DeliveryStore {
                     r.student(),r.roundId(),r.teachingClassId(),r.enrollmentId()) == 1);
             default -> throw new IllegalArgumentException("Unknown operation");
         }
+        return true;
     }
 
     private void checkRegistrationRules(Reservation r) {
-        require(count("SELECT COUNT(*) FROM rt_permission WHERE student_id=? AND class_id=? AND can_register=TRUE",r.student(),r.teachingClassId()) == 1);
         require(count("SELECT COUNT(*) FROM rt_enrollment WHERE student_id=? AND class_id=? AND active=TRUE",r.student(),r.teachingClassId()) == 0);
         require(count("SELECT COUNT(*) FROM rt_waitlist WHERE student_id=? AND round_id=? AND class_id=?",r.student(),r.roundId(),r.teachingClassId()) == 0);
         require(count("""
@@ -144,8 +169,8 @@ final class DeliveryStore {
         require(sql.update("UPDATE rt_class SET occupied=occupied-1 WHERE class_id=? AND occupied>0",classId) == 1);
     }
 
-    List<RealtimeEvent> toSync(int limit) {
-        return events("SELECT event_json FROM rt_event WHERE redis_synced=FALSE AND sync_after<=? ORDER BY sync_after,committed_at,event_id LIMIT ?",
+    List<Decision> toSync(int limit) {
+        return decisions("SELECT event_json,rejected FROM rt_event WHERE redis_synced=FALSE AND sync_after<=? ORDER BY sync_after,committed_at,event_id LIMIT ?",
                 System.currentTimeMillis(),limit);
     }
 
@@ -198,11 +223,11 @@ final class DeliveryStore {
         }
     }
 
-    record Repair(String key, RealtimeEvent event) {}
+    record Repair(String key, RealtimeEvent event, boolean rejectRequested) {}
 
     List<Repair> pendingRepairs(long now,int limit) {
-        return sql.query("SELECT repair_key,event_json FROM rt_repair WHERE reason='DELIVERY' AND resolved=FALSE AND retry_after<=? ORDER BY retry_after,repair_key LIMIT ?",
-                (rs,i) -> new Repair(rs.getString(1),decode(rs.getString(2))),now,limit);
+        return sql.query("SELECT repair_key,event_json,reason FROM rt_repair WHERE reason IN ('DELIVERY','REJECT_REQUESTED') AND resolved=FALSE AND retry_after<=? ORDER BY retry_after,repair_key LIMIT ?",
+                (rs,i) -> new Repair(rs.getString(1),decode(rs.getString(2)),"REJECT_REQUESTED".equals(rs.getString(3))),now,limit);
     }
 
     void deferRepair(String key,long time) {

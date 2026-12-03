@@ -27,6 +27,8 @@ COMMIT;
 
 ## 消息与事务
 
+本层负责投递和落库。学生 HTTP 入口由其上层 [PR #56](https://github.com/RiceXi/dhu-academic-affairs-system/pull/56) 接入。注册、退课和候补共用同一条路径，先在 Redis 预占，再等待 Kafka 确认。消息的键和值均使用 UTF-8 字符串；应用配置显式指定 Kafka 字符串序列化器及反序列化器。
+
 1. Redis 原子写入预占、幂等收据及待发送项。生产者发送版本 1 的 JSON 信封，字段为 `eventId`、`eventType`、`eventVersion`、`occurredAt`、`traceId`、`aggregateId` 和 `payload`。同一请求的 `eventId=requestId`，Kafka 分区键为教学班 ID。事件类型为 `EnrollmentAccepted`、`WithdrawalAccepted`、`WaitlistAccepted`、`WaitlistCancellationAccepted`。无请求上下文的后台重发以请求 ID 作为追踪标识。
 2. 生产者强制启用 Kafka 幂等生产与 `acks=all`，等待 broker 确认后再标记 Redis 已发送。等待超时或回写异常时，客户端收到临时不可用并使用原键重试。后台按原事件 ID 重发。未确定的发送结果会保留预占。
 3. 消费者在同一事务内插入唯一事件审计行，依次锁定学生、教学班，执行带前置条件的扣减或状态变更。MySQL 校验选课权限、有效重复关系、冲突令牌、学分及容量。退课要求原选课 ID、学生、教学班及有效标志匹配。加入候补按受理时资格、学生/轮次/教学班唯一键保存，取消须匹配原加入 ID。重复事件只比较不可变业务输入，不能再次扣减或删除后来建立的候补。
@@ -34,6 +36,12 @@ COMMIT;
 5. SQL 提交后幂等确认 Redis，再返回监听器提交消费位点。Redis 回写失败时 `rt_event.redis_synced=FALSE` 保留重试依据，轮询可通过所属学生的最终记录查询。事件 JSON、首次有效处理的 Trace ID 和提交时间保存在 `rt_event`。消息积压上限与暂停方法见快照文档。
 
 ## 重试与审计
+
+V3 在 `rt_event` 保存终态拒绝标志，已有事件默认为已确认。部署时先停旧版写入与消费实例，完成 Flyway 迁移并统一升级后再恢复受理。回滚前须暂停并核实拒绝记录，旧消费者无法识别新终态。
+
+当已发布的 SQL 授权行明确禁止该操作时，同一事务记录 `REJECTED`，不执行业务扣减。缺少基础数据、发送超时、数据库故障和容量差异继续进入重试或核对流程。终态通过事件主键唯一确定；重投只比较原始业务字段，保留首次决定的 Trace ID 和时间戳。后台根据持久化终态幂等确认或撤销 Redis 预占，Redis 暂不可用时从未同步记录恢复。
+
+若死信经人工核实必须终止，运维可在选课服务库将对应未结算的 `rt_repair` 行从 `DELIVERY` 改为 `REJECT_REQUESTED` 并将 `retry_after` 置零。更新时按完整 `repair_key`、`event_id` 和 `resolved=FALSE` 限定范围。修复任务与迟到的正常消费竞争同一事务主键，先提交的决定生效。已成功落库的请求保持确认。核验 `rt_event.rejected`、`redis_synced` 和学生回执后完成处置。只对确认应撤销的原请求使用这一操作。
 
 - 源主题消费默认退避 500 ms，最多额外重试三次。只有 DLT 写入得到 broker ACK 后，源消息才可跳过。死信消费者持久化 `rt_repair` 后才确认死信位点。格式无效的消息按死信坐标登记 `INVALID_EVENT`，不把任意原文复制到业务审计或日志。
 - 有效信封若遇到缺失基线或 SQL 状态前提不满足，产生 `DELIVERY` 修复任务，所属学生可查 `NEED_RECONCILE`。后台定期重试原事件，失败后间隔一分钟。按源数据核实并修正错误权限、缺失记录等前提后，重试可以完成并保留已解决记录。持续不匹配时应停用受影响的受理入口，人工核实未决预占。禁止按超时或重试次数加回容量。
