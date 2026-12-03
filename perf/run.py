@@ -10,6 +10,15 @@ import psutil
 import redis
 
 
+def stop_load(process):
+    try:
+        process.terminate()
+        process.wait(timeout=5)
+    except (subprocess.TimeoutExpired, OSError, KeyboardInterrupt):
+        process.kill()
+        process.wait()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scenario", choices=("registration", "withdrawal"))
@@ -61,20 +70,26 @@ def main():
     for k, v in variables.items():
         command += ["-e", f"{k}={v}"]
     command.append(str(directory / "peak.js"))
-    r = redis.Redis(host="127.0.0.1", port=16379, db=a.redis_db, socket_timeout=2)
     samples = []
     psutil.cpu_percent()
     start = time.monotonic()
-    with (out / "k6.stdout").open("w", encoding="utf-8") as console:
+    with (redis.Redis(host="127.0.0.1", port=16379, db=a.redis_db, socket_timeout=2) as r,
+          (out / "k6.stdout").open("w", encoding="utf-8") as console):
         process = subprocess.Popen(command, stdout=console)
-        while process.poll() is None:
-            time.sleep(1)
-            sample = {"t": round(time.monotonic() - start, 2), "host_cpu_percent": psutil.cpu_percent(),
-                      "host_available_bytes": psutil.virtual_memory().available,
-                      "redis_unsettled": r.scard("dhu:rt:unsettled"), "redis_outbox": r.zcard("dhu:rt:outbox")}
-            samples.append(sample)
+        try:
+            while process.poll() is None:
+                time.sleep(1)
+                sample = {"t": round(time.monotonic() - start, 2), "host_cpu_percent": psutil.cpu_percent(),
+                          "host_available_bytes": psutil.virtual_memory().available,
+                          "redis_unsettled": r.scard("dhu:rt:unsettled"), "redis_outbox": r.zcard("dhu:rt:outbox")}
+                samples.append(sample)
+        except BaseException as error:
+            try:
+                stop_load(process)
+            except (OSError, KeyboardInterrupt) as cleanup_error:
+                error.add_note(f"Failed to stop k6: {cleanup_error}")
+            raise
     (out / "resources.json").write_text(json.dumps(samples, indent=2), encoding="utf-8")
-    r.close()
     phase("audit")
     if process.returncode:
         return process.returncode
