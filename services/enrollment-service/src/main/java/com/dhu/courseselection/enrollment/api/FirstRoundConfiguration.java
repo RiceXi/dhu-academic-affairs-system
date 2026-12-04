@@ -31,6 +31,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.http.HttpMethod;
 
 import static org.springframework.security.authorization.AuthorityAuthorizationManager.hasAuthority;
 import static org.springframework.security.authorization.AuthorizationManagers.allOf;
@@ -52,21 +55,30 @@ class FirstRoundConfiguration {
 
     @Bean
     SecurityFilterChain enrollmentSecurity(HttpSecurity http, ObjectMapper json,
-            @Value("${enrollment.first-round.enabled:false}") boolean enabled,
+            @Value("${enrollment.first-round.enabled:false}") boolean firstRound,
+            @Value("${enrollment.realtime.enabled:false}") boolean realtime,
             @Value("${JWT_SECRET:}") String secret,
             @Value("${JWT_ISSUER:dhu-course-selection}") String issuer) throws Exception {
-        // Preserve existing ping and metrics endpoints when first-round adapters are not installed.
-        if (!enabled) {
+        List<String> routes = new ArrayList<>();
+        if (firstRound) {
+            routes.add(FirstRoundSubmissionController.PATH);
+        }
+        if (realtime) {
+            routes.addAll(List.of("/api/v1/enrollment/registrations", "/api/v1/enrollment/withdrawals",
+                    "/api/v1/enrollment/waitlist", "/api/v1/enrollment/waitlist/**", "/api/v1/enrollment/requests/**",
+                    "/api/v1/admin/enrollment/classes/**"));
+        }
+        if (routes.isEmpty()) {
             return http.securityMatcher(request -> false).build();
         }
         byte[] key = secret.getBytes(StandardCharsets.UTF_8);
         if (key.length < 32 || issuer.isBlank()) {
-            throw new IllegalStateException("Configure JWT_SECRET and JWT_ISSUER before enabling first-round submissions");
+            throw new IllegalStateException("Configure JWT_SECRET and JWT_ISSUER before enabling enrollment");
         }
         var decoder = NimbusJwtDecoder.withSecretKey(new SecretKeySpec(key, "HmacSHA256"))
                 .macAlgorithm(MacAlgorithm.HS256).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer),
-                new JwtClaimValidator<String>("sub", sub -> sub != null && !sub.isBlank()),
+                new JwtClaimValidator<String>("sub", sub -> sub != null && !sub.isBlank() && sub.length() <= 128),
                 new JwtClaimValidator<Instant>("exp", exp -> exp != null)));
         var grants = new JwtGrantedAuthoritiesConverter();
         grants.setAuthoritiesClaimName("authorities");
@@ -74,10 +86,14 @@ class FirstRoundConfiguration {
         var converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(grants);
 
-        return http.securityMatcher(FirstRoundSubmissionController.PATH)
+        return http.securityMatcher(routes.toArray(String[]::new))
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.anyRequest().access(allOf(
+                .authorizeHttpRequests(auth -> auth.requestMatchers("/api/v1/admin/enrollment/classes/**")
+                        .access(allOf(hasAuthority("ROLE_ADMIN"), hasAuthority("enrollment:read")))
+                        .requestMatchers(HttpMethod.GET, "/api/v1/enrollment/**")
+                        .access(allOf(hasAuthority("ROLE_STUDENT"), hasAuthority("enrollment:read")))
+                        .anyRequest().access(allOf(
                         hasAuthority("ROLE_STUDENT"), hasAuthority("enrollment:write"))))
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(converter))
                         .authenticationEntryPoint((req, res, ex) -> error(json, res, ErrorCode.UNAUTHORIZED)))
