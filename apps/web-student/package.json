@@ -4,12 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "test": "node --experimental-strip-types --test tests/first-round.test.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "element-plus": "2.14.9",
+    "lossless-json": "4.3.4",
     "vue": "3.5.46",
     "vue-router": "4.6.5"
   },

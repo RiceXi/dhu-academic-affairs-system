@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      "/api/v1/enrollment": "http://127.0.0.1:8081",
       "/api": "http://localhost:8080",
       "/actuator": "http://localhost:8080",
       "/swagger-ui": "http://localhost:8080",
