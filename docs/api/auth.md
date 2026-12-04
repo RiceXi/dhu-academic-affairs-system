@@ -1,5 +1,7 @@
 # 认证与令牌 API
 
+管理员用户、角色分配和密码重置接口见[管理员身份管理 API](identity-admin.md)。
+
 ## 登录
 
 `POST /api/v1/auth/login`

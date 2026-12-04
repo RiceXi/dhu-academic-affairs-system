@@ -83,10 +83,14 @@ pnpm dev:admin
 - `GET /api/v1/auth/me`
 - `GET /api/v1/admin/ping`
 - `GET /api/v1/admin/audit-logs`
+- `GET/POST /api/v1/admin/identity/users`
+- `GET/PATCH /api/v1/admin/identity/users/{userId}`
+- `PUT /api/v1/admin/identity/users/{userId}/password`
+- `GET /api/v1/admin/identity/roles`
 
 开发环境账号由 `.env` 中的 `BOOTSTRAP_ADMIN_*` 和 `BOOTSTRAP_STUDENT_*` 配置。不要把真实密码写入仓库。
 
-JWT Access Token 为短期令牌，Refresh Token 每次刷新都会轮换并使旧 token 失效。接口说明见 [认证与令牌 API](docs/api/auth.md)。
+JWT Access Token 为短期令牌，Refresh Token 每次刷新都会轮换并使旧 token 失效。接口说明见[认证与令牌 API](docs/api/auth.md)和[管理员身份管理 API](docs/api/identity-admin.md)。
 
 验证：
 
