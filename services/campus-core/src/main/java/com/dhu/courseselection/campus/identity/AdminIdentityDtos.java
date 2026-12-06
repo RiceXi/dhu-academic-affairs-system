@@ -31,7 +31,7 @@ public final class AdminIdentityDtos {
 
     public record CreateUserRequest(
             @NotBlank
-            @Pattern(regexp = "[A-Za-z0-9._-]{3,64}")
+            @Pattern(regexp = "[a-z0-9._-]{3,64}")
             String username,
             @NotBlank @Size(max = 100) String displayName,
             @NotBlank @Size(min = 12, max = 128) String password,

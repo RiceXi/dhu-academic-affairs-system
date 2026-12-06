@@ -88,7 +88,8 @@ public class UserAccount extends BaseEntity {
     }
 
     public void replaceRoles(Collection<RoleEntity> replacement) {
-        roles = new LinkedHashSet<>(replacement);
+        roles.clear();
+        roles.addAll(replacement);
     }
 
     public void updatePasswordHash(String passwordHash) {

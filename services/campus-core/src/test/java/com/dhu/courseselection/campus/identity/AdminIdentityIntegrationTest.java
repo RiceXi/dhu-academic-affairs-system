@@ -194,6 +194,21 @@ class AdminIdentityIntegrationTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON_400"));
+
+        mockMvc.perform(post("/api/v1/admin/identity/users")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username":"Upper.Case",
+                                  "displayName":"Upper Case",
+                                  "password":"ValidPassword123!",
+                                  "enabled":true,
+                                  "roleCodes":["STUDENT"]
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400"));
     }
 
     @Test
