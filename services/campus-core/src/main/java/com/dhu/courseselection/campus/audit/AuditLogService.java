@@ -18,6 +18,15 @@ public class AuditLogService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String action, String actor, String outcome, String resource, String details) {
+        save(action, actor, outcome, resource, details);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordInCurrentTransaction(String action, String actor, String resource) {
+        save(action, actor, "SUCCESS", resource, null);
+    }
+
+    private void save(String action, String actor, String outcome, String resource, String details) {
         repository.save(new AuditLogEntity(
                 truncate(action, 100),
                 normalizeActor(actor),
