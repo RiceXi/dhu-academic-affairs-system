@@ -13,6 +13,17 @@
 
 提交先按业务键查历史回执。新志愿在窗口内完成资格校验后再次核对截止时间，再调用存储端口。重复提交返回原回执，包括截止后的重试。申请人数可以超过容量，提交路径不扣减名额。后续批次使用冻结输入抽签，禁止将回执时间作为优先级。此回执描述首次提交，后续撤回、修改或再次申请需要独立的状态迁移。
 
+## 教务侧读取接口
+
+两个接口位于 campus-core，要求 `ROLE_ADMIN` 和 `academic:read`。账号解析使用选课服务验签后的 `sub`。教学班和学生 ID 使用教务系统的内部数字标识。
+
+- `GET /api/v1/admin/academic/enrollment/student-binding?username=<sub>` 返回 `data.studentId`。账号未启用、角色非学生或课表身份未绑定时返回 HTTP 404。
+- `GET /api/v1/admin/academic/enrollment/terms/{termId}/teaching-classes/{teachingClassId}?studentId=<id>` 返回教学班所属学期、课程、开课学院、任务状态、容量、专业优先说明和面向专业代码。传入 `studentId` 时另返教务档案启用状态、专业和入学年级。请求的学期内找不到教学班时返回 HTTP 404。指定学生档案缺失或教务数据库暂不可用时返回 HTTP 503。
+
+`publishedSchedule` 包含该学期最新发布版本中的教学班时段，字段为 `revision` 和 `slots`。每个时段提供 `date`、`startsAt` 和 `endsAt`。该版本没有可用时段时返回空值。
+
+选课服务根据冻结规则版本解释面向专业列表和优先说明。注册状态、先修、学分、冲突和已有选课由 B 的资格适配器结合对应数据判断。查询结果可用于准备规则快照。数据不足时按 `UNAVAILABLE` 处理。
+
 ## 学生端本地 HTTP 联调
 
 在项目根目录执行以下命令。使用 Java 21，并让选课服务与本地 campus-core 使用相同的开发环境 `JWT_SECRET` 和 `JWT_ISSUER`。先通过已有登录接口取得开发学生账号的 accessToken，随后由前端按 Bearer 方式调用选课接口。身份来自 JWT 的 sub，提交同时要求 ROLE_STUDENT 和 enrollment:write。
