@@ -37,6 +37,8 @@
 - 每门课必填 `courseCode`、`courseName`、`credits`、`suggestedTerm`。`source` 包含 `sourceId`、`sourceUrl`、`fetchedAt`、`contentHash`、`parserVersion`、`rawFileId`。使用离线工具生成的草稿时直接保留这些字段。
 - 预览的 `data.reviewItems` 用于展示待复核字段和原行位置，`added`、`modified`、`missing` 用于展示差异。每条 `modified` 包含 `before` 和 `after`。建议学期使用 `1A` 至 `4B`。
 - `POST /api/v1/admin/academic/curriculum/plans` 提交同一个草稿 JSON。新建返回 HTTP 201，重复提交相同业务内容返回 HTTP 200 和 `reused: true`。从 `data.draft.id` 取 ID，再用 `GET /api/v1/admin/academic/curriculum/plans/{id}` 读详情。
+- `GET /api/v1/admin/academic/curriculum/plans?majorCode=DEMO-CS&gradeYear=2026` 的 `data` 是版本摘要数组，可按 `status` 区分草稿、已发布和已归档版本。发布草稿用 `POST /api/v1/admin/academic/curriculum/plans/{id}/publish`，首次传 `{"basePlanId":0}`，替换时传当前已发布版本的 ID。收到 HTTP 409 后刷新列表，重新确认发布目标。
+- 学生页面用 `GET /api/v1/curriculum/me`。从 `data.version` 读取版本摘要，从 `data.courses` 展示课程和学时。收到 HTTP 404 时显示「暂未查询到适用于你的已发布培养方案」。
 
 [培养方案字段和行为](../curriculum-draft-import.md)
 
