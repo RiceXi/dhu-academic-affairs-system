@@ -58,6 +58,8 @@ management:
         enabled: true
 
 app:
+  timetable:
+    enrollment-base-url: ${TIMETABLE_ENROLLMENT_BASE_URL:}
   security:
     jwt:
       secret: ${JWT_SECRET:}

@@ -22,6 +22,12 @@ import static com.dhu.courseselection.campus.academic.Scheduling.*;
 
 @Repository
 class SchedulingStore {
+    private static final String TIMETABLE_ROWS = """
+            SELECT e.*, c.selection_no, c.class_no, t.course_name_snapshot, cr.code AS course_code
+            FROM schedule_entry e JOIN teaching_class c ON c.id = e.teaching_class_id
+            JOIN teaching_task t ON t.id = c.task_id JOIN course cr ON cr.id = t.course_id
+            """;
+    private static final String TIMETABLE_ORDER = " ORDER BY e.teaching_date, e.starts_at, e.teaching_class_id";
     private final JdbcClient jdbc;
     private final JdbcTemplate batch;
     private final ObjectMapper json;
@@ -203,15 +209,21 @@ class SchedulingStore {
                 JOIN schedule_published_group a ON a.publication_id = e.publication_id
                     AND a.teaching_class_id = e.teaching_class_id AND a.class_group_id = :person
                 """;
-        return jdbc.sql("""
-                SELECT e.*, c.selection_no, c.class_no, t.course_name_snapshot, cr.code AS course_code
-                FROM schedule_entry e JOIN teaching_class c ON c.id = e.teaching_class_id
-                JOIN teaching_task t ON t.id = c.task_id JOIN course cr ON cr.id = t.course_id
-                """ + join + """
+        return lessons(jdbc.sql(TIMETABLE_ROWS + join + """
                 WHERE e.publication_id = :publication AND e.week_no = :week
-                ORDER BY e.teaching_date, e.starts_at, e.teaching_class_id
-                """).param("person", audience.teacher() != null ? audience.teacher() : audience.studentGroup())
-                .param("publication", publication).param("week", week).query((row, index) -> new Lesson(
+                """ + TIMETABLE_ORDER).param("person", audience.teacher() != null ? audience.teacher() : audience.studentGroup())
+                .param("publication", publication).param("week", week));
+    }
+
+    List<Lesson> enrolledTimetable(long publication, int week, List<Long> classIds) {
+        if (classIds.isEmpty()) return List.of();
+        return lessons(jdbc.sql(TIMETABLE_ROWS + """
+                WHERE e.publication_id = :publication AND e.week_no = :week AND e.teaching_class_id IN (:classes)
+                """ + TIMETABLE_ORDER).param("publication", publication).param("week", week).param("classes", classIds));
+    }
+
+    private List<Lesson> lessons(JdbcClient.StatementSpec query) {
+        return query.query((row, index) -> new Lesson(
                         row.getLong("teaching_class_id"), row.getString("course_code"),
                         row.getString("course_name_snapshot"), row.getString("selection_no"), row.getString("class_no"),
                         row.getObject("teaching_date", LocalDate.class), row.getInt("first_period"), row.getInt("last_period"),

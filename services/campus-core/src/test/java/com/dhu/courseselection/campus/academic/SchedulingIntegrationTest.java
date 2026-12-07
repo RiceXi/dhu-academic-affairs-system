@@ -11,12 +11,18 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItems;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,6 +42,7 @@ class SchedulingIntegrationTest {
     @Autowired private JdbcClient jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private TeachingTaskService teaching;
+    @MockitoBean private TimetableEnrollmentClient enrollments;
 
     @Test
     void blocksConflictingPublicationAndCreatesNoPartialReadModel() throws Exception {
@@ -137,6 +144,30 @@ class SchedulingIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['" + ADMIN + "/publish'].post.responses['409']").exists());
+    }
+
+    @Test
+    void selectsOnlyConfirmedClassesInThePublishedWeekAndKeepsTeachingAssignments() throws Exception {
+        var sample = seed("SC-PERSONAL");
+        var otherTerm = seed("SC-PERSONAL-OTHER");
+        bind(sample, "TEACHER", "-teacher", "-T").andExpect(status().isOk());
+        bind(sample, "STUDENT", "-student", "-S").andExpect(status().isOk());
+        bind(sample, "STUDENT", "-other", "-O").andExpect(status().isOk());
+        save(sample.term(), plan(sample)).andExpect(status().isOk());
+        admin(post(ADMIN + "/publish"), revision(sample, 1)).andExpect(status().isOk());
+        save(otherTerm.term(), plan(otherTerm)).andExpect(status().isOk());
+        admin(post(ADMIN + "/publish"), revision(otherTerm, 1)).andExpect(status().isOk());
+
+        when(enrollments.configured()).thenReturn(true);
+        when(enrollments.confirmedClasses("token")).thenReturn(List.of(sample.first(), otherTerm.first()));
+        me(sample, "-other", 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.lessons.length()").value(2))
+                .andExpect(jsonPath("$.data.lessons[0].teachingClassId").value(sample.first()));
+        me(sample, "-student", 2).andExpect(status().isOk()).andExpect(jsonPath("$.data.lessons").isEmpty());
+
+        when(enrollments.confirmedClasses("token")).thenReturn(List.of());
+        me(sample, "-student", 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.lessons").isEmpty());
+        me(sample, "-teacher", 1).andExpect(status().isOk()).andExpect(jsonPath("$.data.lessons.length()").value(2));
+        verify(enrollments, times(3)).confirmedClasses("token");
     }
 
     private Sample seed(String term) {

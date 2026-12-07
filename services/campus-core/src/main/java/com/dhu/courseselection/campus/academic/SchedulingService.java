@@ -20,11 +20,14 @@ class SchedulingService {
     private final SchedulingStore store;
     private final AuditLogService audit;
     private final IdentityDirectory identities;
+    private final TimetableEnrollmentClient enrollments;
 
-    SchedulingService(SchedulingStore store, AuditLogService audit, IdentityDirectory identities) {
+    SchedulingService(SchedulingStore store, AuditLogService audit, IdentityDirectory identities,
+                      TimetableEnrollmentClient enrollments) {
         this.store = store;
         this.audit = audit;
         this.identities = identities;
+        this.enrollments = enrollments;
     }
 
     @Transactional
@@ -95,8 +98,7 @@ class SchedulingService {
         return true;
     }
 
-    @Transactional(readOnly = true)
-    public Timetable timetable(String termCode, int week, String username) {
+    public Timetable timetable(String termCode, int week, String username, String accessToken) {
         if (week < 1 || week > 53) throw invalid("周次必须在 1 到 53 之间");
         var audience = identities.activeAccount(username)
                 .flatMap(account -> store.audience(account.id()).filter(value -> account.roles().contains(
@@ -105,8 +107,10 @@ class SchedulingService {
         var term = term(termCode, false);
         var publication = store.latest(term.id())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "学期课表尚未发布"));
-        return new Timetable(term.code(), publication.revision(), week,
-                store.timetable(publication.id(), week, audience));
+        var lessons = audience.teacher() == null && enrollments.configured()
+                ? store.enrolledTimetable(publication.id(), week, enrollments.confirmedClasses(accessToken))
+                : store.timetable(publication.id(), week, audience);
+        return new Timetable(term.code(), publication.revision(), week, lessons);
     }
 
     private DraftView view(Term term, StoredDraft draft) {

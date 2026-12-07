@@ -57,6 +57,10 @@ Authorization: Bearer <开发环境学生令牌>
 - 第二次选课直接竞争公开余量，注册回执的 `releaseAt` 为空。轮次配置决定是否允许退课。学生主动加入候补不会扣减余量。
 - 学生写入需要 `ROLE_STUDENT` 和 `enrollment:write`，查询需要 `ROLE_STUDENT` 和 `enrollment:read`。
 
+## 本人已确认选课
+
+`GET /api/v1/enrollment/me/teaching-classes` 从选课服务的已提交数据返回 `data.teachingClassIds`，其中包含当前仍有效的教学班 ID。返回的 ID 是全局标识，课表服务按学期的排课发布版本筛选。接口要求 `ROLE_STUDENT` 和 `enrollment:read`，身份取自 JWT 的 `sub`。已加载且当前没有有效课程时返回空数组。学生数据尚未加载或数据库暂不可用时返回 HTTP 503。
+
 ## 教务核对
 
 `ROLE_ADMIN` 和 `enrollment:read` 可查询 `/api/v1/admin/enrollment/classes/{classId}/capacity` 与同路径下的 `roster`。容量取自已提交 SQL，包括总容量、已占、可用、有效选课数和待释放数。Redis 已预占、消费尚未提交时，两端可能短暂不同。名单页的 `nextCursor` 作为下一次 GET 的 `after`，每页 1–100 条。名单仅提供有效选课 ID 和平台主体，教务端按既有权限展示。教师本人教学班授权需另接教务教学任务关系。

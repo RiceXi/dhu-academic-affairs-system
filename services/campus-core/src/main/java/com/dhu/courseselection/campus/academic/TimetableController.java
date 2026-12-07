@@ -6,6 +6,8 @@ import com.dhu.courseselection.common.web.TraceIdFilter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,8 +30,9 @@ class TimetableController {
     @GetMapping("/me")
     @Operation(summary = "按登录身份和周次读取已发布课表")
     public ApiResponse<Scheduling.Timetable> timetable(@RequestParam String termCode, @RequestParam int week,
-                                                       Principal actor) {
-        return ApiResponse.success(schedules.timetable(termCode, week, actor.getName()),
+                                                       Principal actor, @AuthenticationPrincipal Jwt jwt) {
+        return ApiResponse.success(schedules.timetable(termCode, week, actor.getName(),
+                        jwt == null ? null : jwt.getTokenValue()),
                 TraceIdFilter.currentTraceId());
     }
 

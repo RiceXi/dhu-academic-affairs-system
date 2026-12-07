@@ -109,7 +109,7 @@
 - 学生和教师页面统一请求 `GET /api/v1/timetables/me?termCode=20262027A&week=1`。后端从当前登录账号识别本人。未绑定有效课表身份时返回 HTTP 403，学期尚未发布课表时返回 HTTP 404。
 - 返回 `data.termCode`、`data.revision`、`data.week` 和 `data.lessons`。每个时段含 `teachingClassId`、`courseCode`、`courseName`、`date`、起止节次、起止时间、教室和校区。发布后某周无课时，`lessons` 为空数组。
 
-当前学生课表按行政班读取，教师课表按授课关系读取。个人选课结果和课程等价、学分抵充接口待接入。
+教师按授课关系读取课表。配置选课服务后，学生课表随确认选课及退课结果更新，选课数据暂不可用时返回 HTTP 503。[部署和联调说明](../scheduling.md)
 
 ## 选课接口
 

@@ -66,7 +66,7 @@ class FirstRoundConfiguration {
         if (realtime) {
             routes.addAll(List.of("/api/v1/enrollment/registrations", "/api/v1/enrollment/withdrawals",
                     "/api/v1/enrollment/waitlist", "/api/v1/enrollment/waitlist/**", "/api/v1/enrollment/requests/**",
-                    "/api/v1/admin/enrollment/classes/**"));
+                    "/api/v1/admin/enrollment/classes/**", ConfirmedEnrollmentController.PATH));
         }
         if (routes.isEmpty()) {
             return http.securityMatcher(request -> false).build();
