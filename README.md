@@ -84,6 +84,7 @@ pnpm dev:admin
 - `GET /api/v1/auth/me`
 - `GET /api/v1/admin/ping`
 - `GET /api/v1/admin/audit-logs`
+- [前端联调接口与请求示例](docs/api/frontend-integration.md)
 - [教务基础数据接口与维护顺序](docs/api/academic-reference-data.md)
 
 开发环境账号由 `.env` 中的 `BOOTSTRAP_ADMIN_*` 和 `BOOTSTRAP_STUDENT_*` 配置。不要把真实密码写入仓库。

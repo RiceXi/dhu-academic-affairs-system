@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.dhu.courseselection.campus.academic.TeachingTask.WholeNumber;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -28,6 +29,7 @@ final class Scheduling {
     private Scheduling() {
     }
 
+    @Schema(name = "ScheduleDraftRequest")
     record DraftRequest(@JsonDeserialize(using = WholeLong.class) @NotNull @PositiveOrZero Long baseRevision,
                         @NotNull @Valid Plan plan) {
     }
@@ -80,6 +82,7 @@ final class Scheduling {
 
     enum WeekPattern { ALL, ODD, EVEN }
 
+    @Schema(name = "ScheduleMeeting")
     record Meeting(
             @NotBlank @Size(max = 100) String roomCode,
             @JsonDeserialize(using = WholeNumber.class) @NotNull @Min(1) @Max(53) Integer firstWeek,

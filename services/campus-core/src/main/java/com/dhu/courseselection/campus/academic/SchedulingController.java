@@ -53,7 +53,9 @@ class SchedulingController {
 
     @PostMapping("/publish")
     @Operation(summary = "重新检查排课冲突并发布指定版本")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+            description = "发布成功或复用已发布版本")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", useReturnTypeSchema = true,
             description = "存在排课冲突或草稿版本已过期")
     public ResponseEntity<ApiResponse<PublishResult>> publish(@Valid @RequestBody RevisionRequest request,
                                                              Principal actor) {

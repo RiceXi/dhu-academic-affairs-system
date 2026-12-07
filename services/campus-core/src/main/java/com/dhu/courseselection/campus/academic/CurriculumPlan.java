@@ -1,5 +1,6 @@
 package com.dhu.courseselection.campus.academic;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -19,6 +20,7 @@ final class CurriculumPlan {
     private CurriculumPlan() {
     }
 
+    @Schema(name = "CurriculumDraftRequest")
     record DraftRequest(
             @NotNull @Min(1900) @Max(9999) Integer gradeYear,
             @NotBlank @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._-]{0,39}") String majorCode,
@@ -49,6 +51,7 @@ final class CurriculumPlan {
     ) {
     }
 
+    @Schema(name = "CurriculumSourceLocation")
     record Location(@Positive Integer page, @Positive Integer table, @Positive Integer row) {
     }
 

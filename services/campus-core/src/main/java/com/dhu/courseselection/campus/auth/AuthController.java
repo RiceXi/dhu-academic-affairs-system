@@ -9,6 +9,7 @@ import com.dhu.courseselection.common.api.ApiResponse;
 import com.dhu.courseselection.common.api.BusinessException;
 import com.dhu.courseselection.common.api.ErrorCode;
 import com.dhu.courseselection.common.web.TraceIdFilter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -102,6 +103,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @SecurityRequirement(name = "bearerAuth")
     public ApiResponse<AuthDtos.CurrentUserResponse> me(Authentication authentication) {
         String displayName = authentication.getName();
         if (authentication instanceof JwtAuthenticationToken jwtAuthentication) {

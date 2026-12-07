@@ -35,6 +35,10 @@ class TeachingTaskController {
 
     @PostMapping
     @Operation(summary = "保存单门课程的教学任务草稿和全部教学班")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+            description = "复用已保存的草稿")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", useReturnTypeSchema = true,
+            description = "创建教学任务草稿")
     public ResponseEntity<ApiResponse<TeachingTask.Result>> save(
             @Valid @RequestBody TeachingTask.Request request, Principal actor
     ) {

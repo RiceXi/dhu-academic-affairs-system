@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -48,6 +49,7 @@ final class TeachingTask {
     ) {
     }
 
+    @Schema(name = "TeachingClassMeeting")
     record Meeting(
             @JsonDeserialize(using = WholeNumber.class) @NotNull @Min(1) @Max(53) Integer firstWeek,
             @JsonDeserialize(using = WholeNumber.class) @NotNull @Min(1) @Max(53) Integer lastWeek,
@@ -60,6 +62,7 @@ final class TeachingTask {
     ) {
     }
 
+    @Schema(name = "TeachingSourceLocation")
     record Location(@Positive Integer table, @Positive Integer row) {
     }
 

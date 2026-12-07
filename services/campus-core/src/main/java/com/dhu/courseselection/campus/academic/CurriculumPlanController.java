@@ -36,6 +36,10 @@ class CurriculumPlanController {
 
     @PostMapping
     @Operation(summary = "事务性保存培养方案草稿，同内容可重复提交")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+            description = "复用已保存的草稿")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", useReturnTypeSchema = true,
+            description = "创建培养方案草稿")
     public ResponseEntity<ApiResponse<CurriculumPlan.SaveResult>> create(
             @Valid @RequestBody CurriculumPlan.DraftRequest request, Principal actor
     ) {
