@@ -40,6 +40,10 @@
 
 [培养方案字段和行为](../curriculum-draft-import.md)
 
+### 课程替代与学分抵充
+
+教务端可按入学年级、专业、培养方案版本和原课程代码查询学院已确认的替代方案。一个方案可以包含多门必须共同修读的课程，多组方案之间任选一组。写入和撤销使用 `baseVersion`，并保留学院认定依据。接口与示例见[课程替代规则](../course-substitutions.md)。
+
 ### 教学班
 
 - `GET /api/v1/admin/academic/teaching/tasks?termCode=20262027A&page=1&size=20` 分页查询，可加 `courseCode` 筛选。

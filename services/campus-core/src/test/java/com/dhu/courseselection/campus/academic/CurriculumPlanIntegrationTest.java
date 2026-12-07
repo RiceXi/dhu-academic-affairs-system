@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -152,6 +153,104 @@ class CurriculumPlanIntegrationTest {
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE resource = :r")
                 .param("r", "curriculum/plans/" + id).query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void looksUpApprovedAlternativesOnlyForTheSpecifiedCurriculumAndDirection() throws Exception {
+        createMajor("RETAKE");
+        var request = draft("RETAKE", "v1", "000101");
+        long planId = created(request);
+        created(request.deepCopy().put("planVersion", "v2"));
+        created(request.deepCopy().put("gradeYear", 2025));
+        request.withArray("courses").add(course(request).deepCopy().put("courseCode", "000201"));
+        created(request.deepCopy().put("planVersion", "with-both"));
+        jdbc.sql("INSERT INTO course (code, name) VALUES ('000202', '演示替代课程一'), ('000203', '演示替代课程二')")
+                .update();
+
+        String path = API + "/" + planId + "/substitutions/000101";
+        String body = """
+                {"baseVersion":0,"approvalReference":"DEMO-2026-01",
+                 "alternatives":[["000203","000202"],["000201"]]}
+                """;
+        changeSubstitutions(path, body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.curriculumCredits").value(3.0))
+                .andExpect(jsonPath("$.data.alternatives[0][0]").value("000201"))
+                .andExpect(jsonPath("$.data.alternatives[1][0]").value("000202"))
+                .andExpect(jsonPath("$.data.alternatives[1][1]").value("000203"));
+        changeSubstitutions(path, body).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+        String lookup = "/api/v1/admin/academic/curriculum/substitutions";
+        var exact = get(lookup).param("gradeYear", "2026").param("majorCode", "retake")
+                .param("planVersion", "v1").param("courseCode", "000101");
+        mvc.perform(exact.with(jwt().authorities(WRITE))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.planId").value(planId))
+                .andExpect(jsonPath("$.data.approvalReference").value("DEMO-2026-01"));
+        for (String scope : List.of("2026:v2", "2025:v1", "2026:with-both")) {
+            String[] parts = scope.split(":");
+            mvc.perform(get(lookup).param("gradeYear", parts[0]).param("majorCode", "RETAKE")
+                            .param("planVersion", parts[1]).param("courseCode", "000101").with(jwt().authorities(WRITE)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.alternatives").isEmpty());
+        }
+        mvc.perform(get(lookup).param("gradeYear", "2026").param("majorCode", "RETAKE")
+                        .param("planVersion", "with-both").param("courseCode", "000201").with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.alternatives").isEmpty());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = 'CURRICULUM_SUBSTITUTION_UPDATE' AND resource = :path")
+                .param("path", "curriculum/plans/" + planId + "/substitutions/000101").query(Integer.class).single())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void rejectsStaleAndInvalidAlternativesAndCanClearAnExistingApproval() throws Exception {
+        createMajor("RETAKE-CHECKS");
+        long planId = created(draft("RETAKE-CHECKS", "v1", "SUB-ORIGINAL"));
+        jdbc.sql("INSERT INTO course (code, name) VALUES ('SUB-VALID', '演示替代课程')").update();
+        String path = API + "/" + planId + "/substitutions/SUB-ORIGINAL";
+        for (String invalid : List.of("[[\"SUB-ORIGINAL\"]]", "[[\"UNKNOWN\"]]",
+                "[[\"SUB-VALID\",\"sub-valid\"]]", "[[\"SUB-VALID\"],[\"sub-valid\"]]", "[[]]", "[null]")) {
+            changeSubstitutions(path, change(0, invalid)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(change(0, "[[\"SUB-VALID\"]]"))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("academic:read"))))
+                .andExpect(status().isForbidden());
+        changeSubstitutions(path, change(0, "[[\"SUB-VALID\"]]")).andExpect(status().isOk());
+        changeSubstitutions(path, change(0, "[]")).andExpect(status().isConflict());
+        changeSubstitutions(path, change(1, "[]")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(2))
+                .andExpect(jsonPath("$.data.alternatives").isEmpty());
+        changeSubstitutions(path, change(1, "[[\"SUB-VALID\"]]")).andExpect(status().isConflict());
+        mvc.perform(get("/api/v1/admin/academic/curriculum/substitutions").param("gradeYear", "1899")
+                        .param("majorCode", "RETAKE-CHECKS").param("planVersion", "v1")
+                        .param("courseCode", "SUB-ORIGINAL").with(jwt().authorities(WRITE)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON_400"));
+    }
+
+    @Test
+    void competingSubstitutionUpdatesCannotOverwriteEachOther() throws Exception {
+        createMajor("RETAKE-RACE");
+        long planId = created(draft("RETAKE-RACE", "v1", "SUB-RACE"));
+        jdbc.sql("INSERT INTO course (code, name) VALUES ('SUB-RACE-A', '替代一'), ('SUB-RACE-B', '替代二')")
+                .update();
+        String path = API + "/" + planId + "/substitutions/SUB-RACE";
+        try (var threads = Executors.newFixedThreadPool(2)) {
+            var first = threads.submit(() -> changeSubstitutions(path, change(0, "[[\"SUB-RACE-A\"]]"))
+                    .andReturn().getResponse().getStatus());
+            var second = threads.submit(() -> changeSubstitutions(path, change(0, "[[\"SUB-RACE-B\"]]"))
+                    .andReturn().getResponse().getStatus());
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        }
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM curriculum_substitution_course WHERE plan_id = :plan")
+                .param("plan", planId).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    private ResultActions changeSubstitutions(String path, String body) throws Exception {
+        return mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(body).with(jwt().authorities(WRITE)));
+    }
+
+    private String change(long version, String alternatives) {
+        return """
+                {"baseVersion":%d,"approvalReference":"DEMO-2026-02","alternatives":%s}
+                """.formatted(version, alternatives);
     }
 
     private void createMajor(String code) {
