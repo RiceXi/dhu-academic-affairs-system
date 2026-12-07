@@ -38,6 +38,7 @@
 - 学生端第一次志愿页面；教务端 Vue 3 + TypeScript + Vite 工作区，支持维护学期、院系、专业、班级、学生和教师。
 - MySQL、Redis、Kafka、Prometheus 和 Grafana 的 Compose 配置。
 - Backend、Frontend、文档、依赖安全、基础设施和可观测性 GitHub Actions。
+- 学生端、教务端、Nginx、两个后端和基础设施的一键全栈 Compose。
 
 当前边界：
 
@@ -45,16 +46,34 @@
 - 第一次选课的正式学生映射、资格、轮次和持久化适配器尚未接入，功能默认关闭。
 - 实时选课需要独立的 Redis、Kafka、MySQL schema 和开场快照，功能默认关闭。
 - 10,000 RPS 持续压测目标尚未达成，实测报告见[实时压测报告](docs/realtime-performance.md)。
-- 当前 Compose 提供基础设施和可观测性，完整应用容器、Nginx 和空库演示仍待 T24。
+- 完整应用容器、Nginx、空库迁移和合成数据 smoke 已由全栈 Compose 提供，但不代表完成全部页面和生产容量。
 
 GitHub Actions 已启用，并作为分支保护的必需门禁；所有合并仍需作者之外的人工评审。
+
+## 一键全栈演示
+
+本地演示环境包含学生端、教务端、Nginx、两个后端服务、MySQL、Redis、Kafka、Prometheus 和 Grafana。
+
+```powershell
+pnpm demo:up
+pnpm demo:smoke
+```
+
+默认入口：
+
+- 学生端：`http://127.0.0.1:8088/`
+- 教务端：`http://127.0.0.1:8088/admin/`
+- Swagger UI：`http://127.0.0.1:8088/swagger-ui.html`
+- Grafana：`http://127.0.0.1:3000/`
+
+该环境只使用合成数据。完整说明见[全栈部署指南](docs/deployment-guide.md)、[空库演示](docs/demo-guide.md)和[故障排查](docs/troubleshooting.md)。
 
 ## 本地开发
 
 准备环境：
 
 - Java 21
-- Node.js 22.12+
+- Node.js 22.13+
 - pnpm 11
 - Docker Desktop 或兼容 Compose 的容器运行时
 
@@ -151,7 +170,10 @@ pnpm build
 - [东华大学本科教务系统参考分析](docs/dhu-reference-analysis.md)
 - [东华大学数据源登记](docs/data-sources/dhu.md)
 - [GitHub 建库与配置清单](docs/github-setup.md)
-- [当前集成与风险快照](docs/contributions/integration-01.md)
+- [当前集成与风险快照](docs/contributions/integration-02.md)
+- [全栈部署与空库演示](docs/deployment-guide.md)
+- [合成数据演示](docs/demo-guide.md)
+- [部署故障排查](docs/troubleshooting.md)
 - [开发与协作入口](CONTRIBUTING.md)
 - [安全策略](SECURITY.md)
 
