@@ -49,7 +49,8 @@
 - `GET /api/v1/admin/academic/teaching/tasks?termCode=20262027A&page=1&size=20` 分页查询，可加 `courseCode` 筛选。
 - `POST /api/v1/admin/academic/teaching/tasks` 保存一门课在同一学期、同一学院下的教学任务。必填 `termCode`、`courseCode`、`courseName`、`departmentCode` 和 `classes`。每个班填写 `capacity`，以及 `selectionNo` 或 `classNo`。教师和专业使用已登记的代号。
 - `appliedCount` 和 `enrolledCount` 可以留空。如果填写，均使用非负整数，且 `enrolledCount` 不得超过 `capacity`。未排课的教学班可以先保存草稿。
-- 新建返回 HTTP 201，相同内容重提返回 HTTP 200 和 `reused: true`。任务 ID 位于 `data.draft.task.id`。用 `GET /api/v1/admin/academic/teaching/tasks/{id}` 取详情。详情的 `data.classes[]` 每项形如 `{ id, section }`，排课要用这里的 `id` 作为 `teachingClassId`。
+- 新建返回 HTTP 201，相同内容重提返回 HTTP 200 和 `reused: true`。任务 ID 位于 `data.draft.task.id`。用 `GET /api/v1/admin/academic/teaching/tasks/{id}` 取详情。详情的 `data.classes[]` 每项形如 `{ id, version, section }`，排课要用这里的 `id` 作为 `teachingClassId`。
+- 教务修改教学班用 `PUT /api/v1/admin/academic/teaching/tasks/{taskId}/classes/{classId}`。将详情返回的 `version` 作为 `baseVersion`，同时提交容量、教师、面向专业和分段上课安排。HTTP 409 时重新读取详情和学期发布状态。
 
 离线导入工具会生成 `curriculum-draft-*.json` 和 `teaching-draft-*.json`。前端可以读取这两类 JSON，将对象作为请求体提交。PDF、HTML 和 CSV 的解析在[离线导入工具](../../tools/dhu-importer/README.md)完成。[教学班字段和行为](../teaching-task-import.md)
 

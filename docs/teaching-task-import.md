@@ -8,7 +8,10 @@
 
 - `POST /api/v1/admin/academic/teaching/tasks` 在同一事务内保存任务、教学班、关系、上课安排和审计记录。新草稿返回 HTTP 201。相同业务内容重提返回 HTTP 200，复用已有数据和来源。同一范围的草稿内容有差异，或选课序号已在同一学期使用时返回 HTTP 409。
 - `GET /api/v1/admin/academic/teaching/tasks?termCode=20262027A` 按学期分页查询。可选 `courseCode` 精确筛选，`page` 从 1 开始，`size` 上限 100。
-- `GET /api/v1/admin/academic/teaching/tasks/{id}` 返回任务及来源。班次在 `classes` 中，每项含内部 `id` 和 `section`，其中保留原选课标识、容量、人数、教师代号、专业代号和分段上课安排。
+- `GET /api/v1/admin/academic/teaching/tasks/{id}` 返回任务及来源。班次在 `classes` 中，每项含内部 `id`、`version` 和 `section`。班次版本从 `0` 开始。
+- `PUT /api/v1/admin/academic/teaching/tasks/{taskId}/classes/{classId}` 编辑指定教学班草稿。用详情返回的 `version` 填 `baseVersion`，并填写 `capacity`、`teacherCodes`、`majorCodes` 和 `meetings`。`majorPriority` 可省略。列表填空数组即可清空对应配置。
+- 编辑保留教学班 ID、选课序号、班级序号、已采集人数和来源位置。保存成功返回班次和新版本。请求内容与当前配置相同会复用当前版本。过期版本提交不同配置、学期已发布课表或任务已离开草稿阶段时返回 HTTP 409。
+- 教学班编辑和课表发布共用同一学期写锁。重新导入原草稿会返回当前教学任务，并保留已保存的人工编辑。
 
 ## 数据规则
 
