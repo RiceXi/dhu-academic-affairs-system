@@ -17,6 +17,7 @@
         <module>libs/common-web</module>
         <module>services/campus-core</module>
         <module>services/enrollment-service</module>
+        <module>tools/dhu-importer</module>
     </modules>
 
     <properties>

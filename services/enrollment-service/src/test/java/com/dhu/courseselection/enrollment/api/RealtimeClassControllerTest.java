@@ -1,13 +1,43 @@
 package com.dhu.courseselection.enrollment.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.dhu.courseselection.common.api.BusinessException;
+import com.dhu.courseselection.common.api.ErrorCode;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 class RealtimeClassControllerTest {
+    @Test
+    void returnsOnlyTheVerifiedStudentsActiveSelectionsAndDistinguishesUnloadedStudents() {
+        var source = new DriverManagerDataSource("jdbc:h2:mem:confirmedclasses;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().dataSource(source).locations("classpath:db/enrollment").load().migrate();
+        var sql = new JdbcTemplate(source);
+        sql.update("INSERT INTO rt_student VALUES ('demo',10,0),('other',10,0),('empty',10,0)");
+        sql.update("INSERT INTO rt_class(class_id,round_id,capacity,occupied) VALUES (11,1,5,1),(12,1,5,1),(13,2,5,1)");
+        sql.update("""
+                INSERT INTO rt_enrollment VALUES
+                    ('e1','demo',1,11,TRUE),('e2','demo',1,12,FALSE),('e3','other',2,13,TRUE)
+                """);
+        var controller = new ConfirmedEnrollmentController(source);
+        var response = new MockHttpServletResponse();
+        assertThat(controller.teachingClasses(jwt("demo"), response).data().teachingClassIds()).containsExactly(11L);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(controller.teachingClasses(jwt("empty"), response).data().teachingClassIds()).isEmpty();
+        assertThatThrownBy(() -> controller.teachingClasses(jwt("unloaded"), response))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.ENROLLMENT_UNAVAILABLE));
+    }
+
+    private Jwt jwt(String subject) {
+        return Jwt.withTokenValue("fixture").header("alg", "HS256").subject(subject).build();
+    }
+
     @Test
     void capacityIncludesHoldsAndRosterPagesExcludeWithdrawals() {
         var source = new DriverManagerDataSource("jdbc:h2:mem:classview;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");

@@ -30,7 +30,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(controllers = {RealtimeController.class, RealtimeClassController.class},
+@WebMvcTest(controllers = {RealtimeController.class, RealtimeClassController.class, ConfirmedEnrollmentController.class},
         properties = "enrollment.realtime.enabled=true")
 @Import({FirstRoundConfiguration.class, com.dhu.courseselection.common.web.CommonWebAutoConfiguration.class})
 class RealtimeHttpTest {
@@ -49,6 +49,18 @@ class RealtimeHttpTest {
     static void issuer(DynamicPropertyRegistry registry) {
         registry.add("JWT_SECRET", () -> KEY);
         registry.add("JWT_ISSUER", () -> "local-test");
+    }
+
+    @Test
+    void protectsConfirmedClassReadWithStudentAuthority() throws Exception {
+        mvc.perform(get(ConfirmedEnrollmentController.PATH)).andExpect(status().isUnauthorized());
+        mvc.perform(get(ConfirmedEnrollmentController.PATH)
+                        .header("Authorization", bearer("ROLE_STUDENT", "enrollment:write")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(ConfirmedEnrollmentController.PATH)
+                        .header("Authorization", bearer("ROLE_ADMIN", "enrollment:read")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(source);
     }
 
     @Test

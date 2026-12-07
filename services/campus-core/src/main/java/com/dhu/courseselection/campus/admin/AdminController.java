@@ -4,6 +4,7 @@ import com.dhu.courseselection.campus.audit.AuditLogView;
 import com.dhu.courseselection.campus.audit.AuditQueryService;
 import com.dhu.courseselection.common.api.ApiResponse;
 import com.dhu.courseselection.common.web.TraceIdFilter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,6 +15,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/admin")
+@SecurityRequirement(name = "bearerAuth")
 public class AdminController {
 
     private final AuditQueryService auditQueryService;

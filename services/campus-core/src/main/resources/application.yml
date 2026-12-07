@@ -26,6 +26,7 @@ spring:
     time-zone: UTC
 
 springdoc:
+  default-produces-media-type: application/json
   api-docs:
     path: /v3/api-docs
   swagger-ui:
@@ -57,6 +58,8 @@ management:
         enabled: true
 
 app:
+  timetable:
+    enrollment-base-url: ${TIMETABLE_ENROLLMENT_BASE_URL:}
   security:
     jwt:
       secret: ${JWT_SECRET:}

@@ -111,6 +111,7 @@ API 文档：
 - `GET /api/v1/admin/ping`
 - `GET /api/v1/admin/audit-logs`
 - [认证与令牌 API](docs/api/auth.md)
+- [前端联调接口与请求示例](docs/api/frontend-integration.md)
 - [教务基础数据接口与维护顺序](docs/api/academic-reference-data.md)
 - [第一次志愿 OpenAPI](docs/first-round-intents.yaml)
 - [实时选课 OpenAPI](docs/realtime-enrollment.yaml)
