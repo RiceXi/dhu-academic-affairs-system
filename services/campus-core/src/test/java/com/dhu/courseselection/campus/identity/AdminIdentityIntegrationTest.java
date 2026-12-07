@@ -8,11 +8,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +45,12 @@ class AdminIdentityIntegrationTest {
 
     @Autowired
     private UserAccountRepository users;
+
+    @Autowired
+    private AdminIdentityService identityService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @Test
     void adminCanCreateReadAndUpdateUserWithoutExposingCredentials() throws Exception {
@@ -209,6 +224,73 @@ class AdminIdentityIntegrationTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON_400"));
+    }
+
+    @Test
+    void oversizedUtf8PasswordIsRejectedAsValidationError() throws Exception {
+        String token = adminToken();
+        String body = objectMapper.writeValueAsString(Map.of(
+                "username", "multibyte.password",
+                "displayName", "Multibyte Password",
+                "password", "密".repeat(25),
+                "enabled", true,
+                "roleCodes", Set.of("STUDENT")
+        ));
+        mockMvc.perform(post("/api/v1/admin/identity/users")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400"));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentProfileUpdateAndPasswordResetPreserveBothChanges() throws Exception {
+        AdminIdentityDtos.UserView created = identityService.createUser(
+                "admin",
+                new AdminIdentityDtos.CreateUserRequest(
+                        "concurrent.user",
+                        "Concurrent User",
+                        "ConcurrentPassword123!",
+                        true,
+                        Set.of("STUDENT")
+                )
+        );
+        try {
+            CyclicBarrier start = new CyclicBarrier(2);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var update = pool.submit(() -> {
+                    start.await();
+                    return identityService.updateUser(
+                            "admin",
+                            created.id(),
+                            new AdminIdentityDtos.UpdateUserRequest(
+                                    "Concurrent User",
+                                    false,
+                                    Set.of("STUDENT")
+                            )
+                    );
+                });
+                var reset = pool.submit(() -> {
+                    start.await();
+                    identityService.resetPassword(
+                            "admin",
+                            created.id(),
+                            new AdminIdentityDtos.ResetPasswordRequest("ReplacementPassword123!")
+                    );
+                    return null;
+                });
+                update.get(10, TimeUnit.SECONDS);
+                reset.get(10, TimeUnit.SECONDS);
+            }
+
+            var stored = users.findByUsername("concurrent.user").orElseThrow();
+            assertThat(stored.isEnabled()).isFalse();
+            assertThat(passwordEncoder.matches("ReplacementPassword123!", stored.getPasswordHash())).isTrue();
+        } finally {
+            users.deleteById(created.id());
+        }
     }
 
     @Test

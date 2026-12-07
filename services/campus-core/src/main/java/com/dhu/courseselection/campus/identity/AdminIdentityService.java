@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -25,6 +26,8 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly = true)
 public class AdminIdentityService {
+
+    private static final int BCRYPT_MAX_PASSWORD_BYTES = 72;
 
     private final UserAccountRepository users;
     private final RoleRepository roles;
@@ -67,7 +70,7 @@ public class AdminIdentityService {
         Set<RoleEntity> assignedRoles = resolveRoles(request.roleCodes());
         UserAccount user = new UserAccount(
                 username,
-                passwordEncoder.encode(request.password()),
+                encodePassword(request.password()),
                 request.displayName().trim(),
                 request.enabled()
         );
@@ -87,7 +90,7 @@ public class AdminIdentityService {
             long userId,
             AdminIdentityDtos.UpdateUserRequest request
     ) {
-        UserAccount user = requireUser(userId);
+        UserAccount user = requireUserForUpdate(userId);
         Set<String> currentRoleCodes = roleCodes(user);
         Set<String> nextRoleCodes = normalizeRoleCodes(request.roleCodes());
         boolean losesAdmin = currentRoleCodes.contains("ADMIN")
@@ -110,8 +113,8 @@ public class AdminIdentityService {
 
     @Transactional
     public void resetPassword(String actor, long userId, AdminIdentityDtos.ResetPasswordRequest request) {
-        UserAccount user = requireUser(userId);
-        user.updatePasswordHash(passwordEncoder.encode(request.password()));
+        UserAccount user = requireUserForUpdate(userId);
+        user.updatePasswordHash(encodePassword(request.password()));
         users.saveAndFlush(user);
         refreshTokens.revokeActiveByUserId(userId, Instant.now());
         audit(actor, "IDENTITY_PASSWORD_RESET", user, "refreshTokensRevoked=true");
@@ -128,6 +131,20 @@ public class AdminIdentityService {
     private UserAccount requireUser(long userId) {
         return users.findByIdWithRoles(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    private UserAccount requireUserForUpdate(long userId) {
+        users.lockById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return users.findByIdWithRoles(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    private String encodePassword(String password) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        return passwordEncoder.encode(password);
     }
 
     private Set<RoleEntity> resolveRoles(Set<String> requestedCodes) {

@@ -32,6 +32,10 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Long> 
     Optional<UserAccount> findByIdWithRoles(@Param("userId") long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select user.id from UserAccount user where user.id = :userId")
+    Optional<Long> lockById(@Param("userId") long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select distinct user
             from UserAccount user
