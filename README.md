@@ -64,6 +64,8 @@ GitHub Actions 已启用，并作为分支保护的必需门禁；所有合并�
 Copy-Item .env.example .env
 ```
 
+`.env` 会被 Docker Compose 读取；直接运行 Spring Boot 时，需要由终端、IDE 或启动器显式加载这些环境变量。
+
 启动基础设施：
 
 ```powershell
@@ -73,7 +75,18 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml up -d
 运行后端：
 
 ```powershell
+.\mvnw.cmd -B -ntp install -DskipTests
+```
+
+首次安装会把同仓库的公共模块写入本地 Maven 仓库。随后在两个终端分别启动：
+
+```powershell
+# 终端 1，默认端口 8080
 .\mvnw.cmd -pl services/campus-core spring-boot:run
+```
+
+```powershell
+# 终端 2，默认端口 8081
 .\mvnw.cmd -pl services/enrollment-service spring-boot:run
 ```
 
