@@ -53,6 +53,10 @@
 
 离线导入工具会生成 `curriculum-draft-*.json` 和 `teaching-draft-*.json`。前端可以读取这两类 JSON，将对象作为请求体提交。PDF、HTML 和 CSV 的解析在[离线导入工具](../../tools/dhu-importer/README.md)完成。[教学班字段和行为](../teaching-task-import.md)
 
+### 开课课程目录
+
+审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。通过返回的 `batchId` 分页读取课程和快照来源。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[课程目录批次导入](../course-catalog-import.md)
+
 ## 排课维护和发布
 
 1. 读取教学任务和班次 ID，再用 `GET /api/v1/admin/schedule/{termCode}/draft` 加载学期草稿。首次尚无草稿时，接口返回 HTTP 404，可以展示空编辑器。
