@@ -11,6 +11,7 @@ import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
 
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -79,6 +80,20 @@ public class UserAccount extends BaseEntity {
 
     public void addRole(RoleEntity role) {
         roles.add(role);
+    }
+
+    public void updateProfile(String displayName, boolean enabled) {
+        this.displayName = displayName;
+        this.enabled = enabled;
+    }
+
+    public void replaceRoles(Collection<RoleEntity> replacement) {
+        roles.clear();
+        roles.addAll(replacement);
+    }
+
+    public void updatePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     @Override
