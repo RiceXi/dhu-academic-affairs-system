@@ -25,7 +25,7 @@
 - MySQL 8.4、Redis 7.4、Kafka 4.x
 - Vue 3、TypeScript、Element Plus
 - Docker Compose
-- OpenTelemetry、Prometheus、Grafana
+- Prometheus、Grafana；OpenTelemetry、Loki 为后续增强项
 
 ## 当前状态
 
@@ -33,11 +33,21 @@
 
 - Maven 多模块后端：`campus-core`、`enrollment-service`、公共契约和公共 Web 基础设施。
 - JWT 登录、RBAC、审计、统一响应、异常处理、Trace ID 和 OpenAPI。
-- 学生端、教务端 Vue 3 + TypeScript + Vite 基础工作区。
-- 教务端支持登录后维护学期、院系、专业、班级、学生和教师。
-- MySQL、Redis、Kafka 的 Docker Compose 配置。
+- 第一次志愿提交、第二次选课、候补、退课和异步请求查询后端链路。
+- Redis Lua 原子预占、Kafka 投递、MySQL 落库、死信修复和容量对账代码。
+- 学生端第一次志愿页面；教务端 Vue 3 + TypeScript + Vite 工作区，支持维护学期、院系、专业、班级、学生和教师。
+- MySQL、Redis、Kafka、Prometheus 和 Grafana 的 Compose 配置。
+- Backend、Frontend、文档、依赖安全、基础设施和可观测性 GitHub Actions。
 
-GitHub Actions 将在 Maven/pnpm 工程基本成型、构建和测试命令稳定后启用；此前使用本地构建、测试和人工评审门禁。
+当前边界：
+
+- 培养方案、教学班、排课、课表、数据导入和教务端业务页面仍在开发。
+- 第一次选课的正式学生映射、资格、轮次和持久化适配器尚未接入，功能默认关闭。
+- 实时选课需要独立的 Redis、Kafka、MySQL schema 和开场快照，功能默认关闭。
+- 10,000 RPS 持续压测目标尚未达成，实测报告见[实时压测报告](docs/realtime-performance.md)。
+- 当前 Compose 提供基础设施和可观测性，完整应用容器、Nginx 和空库演示仍待 T24。
+
+GitHub Actions 已启用，并作为分支保护的必需门禁；所有合并仍需作者之外的人工评审。
 
 ## 本地开发
 
@@ -54,6 +64,8 @@ GitHub Actions 将在 Maven/pnpm 工程基本成型、构建和测试命令稳�
 Copy-Item .env.example .env
 ```
 
+`.env` 会被 Docker Compose 读取；直接运行 Spring Boot 时，需要由终端、IDE 或启动器显式加载这些环境变量。
+
 启动基础设施：
 
 ```powershell
@@ -63,8 +75,22 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml up -d
 运行后端：
 
 ```powershell
+.\mvnw.cmd -B -ntp install -DskipTests
+```
+
+首次安装会把同仓库的公共模块写入本地 Maven 仓库。随后在两个终端分别启动：
+
+```powershell
+# 终端 1，默认端口 8080
 .\mvnw.cmd -pl services/campus-core spring-boot:run
 ```
+
+```powershell
+# 终端 2，默认端口 8081
+.\mvnw.cmd -pl services/enrollment-service spring-boot:run
+```
+
+`enrollment-service` 的第一次志愿与实时选课功能默认关闭，启用条件和快照准备分别见[第一次志愿联调说明](docs/first-round-intent-contract.md)和[实时选课联调说明](docs/realtime-enrollment-guide.md)。
 
 运行前端：
 
@@ -76,7 +102,7 @@ pnpm dev:admin
 
 后端基础地址为 `http://localhost:8080`，接口文档为 `http://localhost:8080/swagger-ui.html`。
 
-基础接口：
+API 文档：
 
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/refresh`
@@ -84,7 +110,11 @@ pnpm dev:admin
 - `GET /api/v1/auth/me`
 - `GET /api/v1/admin/ping`
 - `GET /api/v1/admin/audit-logs`
+- [认证与令牌 API](docs/api/auth.md)
 - [教务基础数据接口与维护顺序](docs/api/academic-reference-data.md)
+- [第一次志愿 OpenAPI](docs/first-round-intents.yaml)
+- [实时选课 OpenAPI](docs/realtime-enrollment.yaml)
+- Swagger UI：`http://localhost:8080/swagger-ui.html`
 
 开发环境账号由 `.env` 中的 `BOOTSTRAP_ADMIN_*` 和 `BOOTSTRAP_STUDENT_*` 配置。不要把真实密码写入仓库。
 
@@ -115,6 +145,7 @@ pnpm build
 - [东华大学本科教务系统参考分析](docs/dhu-reference-analysis.md)
 - [东华大学数据源登记](docs/data-sources/dhu.md)
 - [GitHub 建库与配置清单](docs/github-setup.md)
+- [当前集成与风险快照](docs/contributions/integration-01.md)
 - [开发与协作入口](CONTRIBUTING.md)
 - [安全策略](SECURITY.md)
 
