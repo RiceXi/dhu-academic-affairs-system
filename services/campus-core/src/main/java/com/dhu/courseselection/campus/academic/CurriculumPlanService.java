@@ -1,9 +1,11 @@
 package com.dhu.courseselection.campus.academic;
 
 import com.dhu.courseselection.campus.audit.AuditLogService;
+import com.dhu.courseselection.campus.identity.IdentityDirectory;
 import com.dhu.courseselection.common.api.BusinessException;
 import com.dhu.courseselection.common.api.ErrorCode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -22,10 +24,12 @@ class CurriculumPlanService {
     private static final Hours EMPTY_HOURS = new Hours(null, null, null, null, null);
     private final CurriculumPlanStore store;
     private final AuditLogService audit;
+    private final IdentityDirectory identities;
 
-    CurriculumPlanService(CurriculumPlanStore store, AuditLogService audit) {
+    CurriculumPlanService(CurriculumPlanStore store, AuditLogService audit, IdentityDirectory identities) {
         this.store = store;
         this.audit = audit;
+        this.identities = identities;
     }
 
     @Transactional(readOnly = true)
@@ -67,6 +71,46 @@ class CurriculumPlanService {
     @Transactional(readOnly = true)
     public Draft get(long id) {
         return store.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "培养方案不存在"));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Version> versions(String majorCode, int gradeYear) {
+        return store.versions(majorCode.toUpperCase(Locale.ROOT), gradeYear);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Version publish(long id, long basePlanId, String actor) {
+        var target = version(id);
+        // Serialize version switches even when there is no current published plan to lock.
+        long majorId = store.findMajor(target.majorCode(), true).orElseThrow();
+        long current = store.publishedId(majorId, target.gradeYear()).orElse(0L);
+        if (current == id) {
+            return version(id);
+        }
+        if (current != basePlanId) {
+            throw new BusinessException(ErrorCode.CONFLICT, "已发布版本已变化，请刷新方案列表后重试");
+        }
+        if (current != 0) {
+            store.archive(current);
+        }
+        if (!store.publishDraft(id)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "只能发布草稿版本");
+        }
+        audit.recordInCurrentTransaction("CURRICULUM_PLAN_PUBLISH", actor, "curriculum/plans/" + id);
+        return version(id);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PublishedPlan publishedForStudent(String username) {
+        return identities.activeAccount(username)
+                .filter(account -> account.roles().contains("STUDENT"))
+                .flatMap(account -> store.publishedForStudent(account.id()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "未找到本人适用的已发布培养方案"));
+    }
+
+    private Version version(long id) {
+        return store.findVersionById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "培养方案不存在"));
     }
 
     private Normalized normalize(DraftRequest request) {

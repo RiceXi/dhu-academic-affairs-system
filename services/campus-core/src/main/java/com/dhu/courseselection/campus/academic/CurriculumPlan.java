@@ -81,4 +81,18 @@ final class CurriculumPlan {
 
     record SaveResult(Draft draft, boolean reused) {
     }
+
+    record Version(long id, int gradeYear, String majorCode, String planVersion, LocalDate effectiveFrom,
+                   LocalDate effectiveTo, BigDecimal totalCredits, String status) {
+    }
+
+    record PublishRequest(@NotNull @PositiveOrZero Long basePlanId) {
+    }
+
+    record PublishedPlan(Version version, List<PublishedCourse> courses) {
+    }
+
+    record PublishedCourse(String courseCode, String courseName, BigDecimal credits, String suggestedTerm,
+                           String category, String courseNature, Hours hours) {
+    }
 }

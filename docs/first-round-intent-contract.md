@@ -22,6 +22,8 @@
 
 `publishedSchedule` 包含该学期最新发布版本中的教学班时段，字段为 `revision` 和 `slots`。每个时段提供 `date`、`startsAt` 和 `endsAt`。该版本没有可用时段时返回空值。
 
+`prerequisites` 包含课程编号 `courseCode`、配置版本 `version` 和直接先修课编号列表 `prerequisiteCourseCodes`，无需传入学生 ID。未配置时版本为 `0`，列表为空。已清空的配置保留更新后的版本。选课服务准备轮次时应将版本和列表一起存入冻结快照。混合部署时，如果旧教务实例缺少整个 `prerequisites` 字段，按规则数据暂不可用处理。
+
 选课服务根据冻结规则版本解释面向专业列表和优先说明。注册状态、先修、学分、冲突和已有选课由 B 的资格适配器结合对应数据判断。查询结果可用于准备规则快照。数据不足时按 `UNAVAILABLE` 处理。
 
 ## 学生端本地 HTTP 联调

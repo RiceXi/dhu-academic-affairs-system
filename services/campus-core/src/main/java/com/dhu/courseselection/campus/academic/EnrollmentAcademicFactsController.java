@@ -42,7 +42,7 @@ class EnrollmentAcademicFactsController {
     }
 
     @GetMapping("/terms/{termId}/teaching-classes/{teachingClassId}")
-    @Operation(summary = "读取选课规则所用的教学班、面向专业、学生档案和已发布时段")
+    @Operation(summary = "读取选课规则所用的教学班、面向专业、先修关系、学生档案和已发布时段")
     public ApiResponse<EnrollmentAcademicFacts.ClassFacts> teachingClass(
             @PathVariable @Positive long termId,
             @PathVariable @Positive long teachingClassId,

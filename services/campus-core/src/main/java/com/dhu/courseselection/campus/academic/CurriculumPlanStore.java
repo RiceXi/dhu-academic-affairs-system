@@ -42,6 +42,44 @@ class CurriculumPlanStore {
                 .query(this::plan).optional().map(this::loadCourses);
     }
 
+    List<Version> versions(String majorCode, int gradeYear) {
+        return jdbc.sql(SELECT_PLAN + " WHERE m.code = :major AND p.grade_year = :year ORDER BY p.id DESC")
+                .param("major", majorCode).param("year", gradeYear).query(this::version).list();
+    }
+
+    Optional<Version> findVersionById(long id) {
+        return jdbc.sql(SELECT_PLAN + " WHERE p.id = :id").param("id", id).query(this::version).optional();
+    }
+
+    Optional<Long> publishedId(long majorId, int gradeYear) {
+        return jdbc.sql("""
+                SELECT id FROM curriculum_plan
+                WHERE major_id = :major AND grade_year = :year AND status = 'PUBLISHED'
+                """).param("major", majorId).param("year", gradeYear).query(Long.class).optional();
+    }
+
+    boolean publishDraft(long id) {
+        return jdbc.sql("UPDATE curriculum_plan SET status = 'PUBLISHED' WHERE id = :id AND status = 'DRAFT'")
+                .param("id", id).update() == 1;
+    }
+
+    void archive(long id) {
+        jdbc.sql("UPDATE curriculum_plan SET status = 'ARCHIVED' WHERE id = :id").param("id", id).update();
+    }
+
+    Optional<PublishedPlan> publishedForStudent(long userId) {
+        return jdbc.sql(SELECT_PLAN + """
+                JOIN class_group g ON g.major_id = p.major_id AND g.grade_year = p.grade_year
+                JOIN student s ON s.class_group_id = g.id
+                JOIN timetable_account a ON a.student_id = s.id
+                WHERE a.user_id = :user AND s.active = TRUE AND p.status = 'PUBLISHED'
+                """).param("user", userId).query(this::version).optional()
+                .map(version -> new PublishedPlan(version, courses(version.id()).stream()
+                        .map(course -> new PublishedCourse(course.courseCode(), course.courseName(), course.credits(),
+                                course.suggestedTerm(), course.category(), course.courseNature(), course.hours()))
+                        .toList()));
+    }
+
     long insert(long majorId, DraftRequest request) {
         Source source = request.source();
         long planId = insertWithKey(jdbc.sql("""
@@ -103,17 +141,27 @@ class CurriculumPlanStore {
                 row.getString("status"), source, List.of());
     }
 
+    private Version version(ResultSet row, int index) throws SQLException {
+        return new Version(row.getLong("id"), row.getInt("grade_year"), row.getString("major_code"),
+                row.getString("plan_version"), row.getObject("effective_from", LocalDate.class),
+                row.getObject("effective_to", LocalDate.class), row.getBigDecimal("total_credits"),
+                row.getString("status"));
+    }
+
     private Draft loadCourses(Draft draft) {
-        var courses = jdbc.sql("""
+        return new Draft(draft.id(), draft.gradeYear(), draft.majorCode(), draft.planVersion(), draft.effectiveFrom(),
+                draft.effectiveTo(), draft.totalCredits(), draft.status(), draft.source(), courses(draft.id()));
+    }
+
+    private List<Course> courses(long planId) {
+        return jdbc.sql("""
                 SELECT c.code, cc.*, cat.category_name
                 FROM curriculum_course cc
                 JOIN course c ON c.id = cc.course_id
                 LEFT JOIN curriculum_category cat ON cat.plan_id = cc.plan_id AND cat.id = cc.category_id
                 WHERE cc.plan_id = :plan
                 ORDER BY c.code
-                """).param("plan", draft.id()).query(this::course).list();
-        return new Draft(draft.id(), draft.gradeYear(), draft.majorCode(), draft.planVersion(), draft.effectiveFrom(),
-                draft.effectiveTo(), draft.totalCredits(), draft.status(), draft.source(), courses);
+                """).param("plan", planId).query(this::course).list();
     }
 
     private Course course(ResultSet row, int index) throws SQLException {
