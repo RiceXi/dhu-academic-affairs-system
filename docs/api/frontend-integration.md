@@ -42,6 +42,12 @@
 
 [培养方案字段和行为](../curriculum-draft-import.md)
 
+### 课程先修关系
+
+- `GET /api/v1/admin/academic/courses/{courseCode}/prerequisites` 返回 `courseCode`、`version` 和当前直接先修课编号 `prerequisiteCourseCodes`。未配置时版本为 `0`，列表为空。
+- `PUT` 同一路径提交 `{"baseVersion":0,"prerequisiteCourseCodes":["010011","010012"]}`。空数组清空配置。课程须已登记。重复提交相同配置沿用当前版本。
+- 收到 HTTP 409 时查看返回消息。版本冲突需要刷新后重试，循环先修需要修正配置。接口使用 `academic:write`。选课阶段的先修判定由选课规则及已修课程记录完成。
+
 ### 课程替代与学分抵充
 
 教务端可按入学年级、专业、培养方案版本和原课程代码查询学院已确认的替代方案。一个方案可以包含多门必须共同修读的课程，多组方案之间任选一组。写入和撤销使用 `baseVersion`，并保留学院认定依据。接口与示例见[课程替代规则](../course-substitutions.md)。
