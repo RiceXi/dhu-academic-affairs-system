@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
@@ -11,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,6 +46,7 @@ class EnrollmentAcademicFactsIntegrationTest {
             "INSERT INTO app_user_role (user_id, role_id) SELECT 93001, id FROM app_role WHERE code = 'STUDENT'",
             "INSERT INTO timetable_account (user_id, student_id) VALUES (93001, 93001)",
             "INSERT INTO course (id, code, name) VALUES (93001, '000031', '演示课程')",
+            "INSERT INTO course (id, code, name) VALUES (93002, 'FACTS-PREQ', '演示先修课')",
             """
             INSERT INTO teaching_task (id, term_id, course_id, department_id, course_name_snapshot, fingerprint)
             VALUES (93001, 93001, 93001, 93001, '教学任务中的名称', 'fixture');
@@ -73,13 +76,26 @@ class EnrollmentAcademicFactsIntegrationTest {
                 .andExpect(jsonPath("$.data.termCode").value("ACADEMIC-FACTS"))
                 .andExpect(jsonPath("$.data.capacity").value(0))
                 .andExpect(jsonPath("$.data.targetMajorCodes[0]").value("FACTS-MAJOR"))
+                .andExpect(jsonPath("$.data.prerequisites.version").value(0))
+                .andExpect(jsonPath("$.data.prerequisites.prerequisiteCourseCodes").isEmpty())
                 .andExpect(jsonPath("$.data.student.gradeYear").value(2026))
                 .andExpect(jsonPath("$.data.student.majorCode").value("FACTS-MAJOR"))
                 .andExpect(jsonPath("$.data.student.name").doesNotExist())
                 .andExpect(jsonPath("$.data.publishedSchedule.revision").value(2))
                 .andExpect(jsonPath("$.data.publishedSchedule.slots[0].date").value("2026-09-08"));
+        mvc.perform(put("/api/v1/admin/academic/courses/000031/prerequisites")
+                        .with(jwt().authorities(ADMIN, new SimpleGrantedAuthority("academic:write")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseVersion":0,"prerequisiteCourseCodes":["FACTS-PREQ"]}
+                                """))
+                .andExpect(status().isOk());
         mvc.perform(get(API + "/terms/93001/teaching-classes/93002").with(jwt().authorities(ADMIN, READ)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedSchedule").doesNotExist());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.publishedSchedule").doesNotExist())
+                .andExpect(jsonPath("$.data.prerequisites.courseCode").value("000031"))
+                .andExpect(jsonPath("$.data.prerequisites.version").value(1))
+                .andExpect(jsonPath("$.data.prerequisites.prerequisiteCourseCodes[0]").value("FACTS-PREQ"));
         mvc.perform(get(API + "/terms/93002/teaching-classes/93001").with(jwt().authorities(ADMIN, READ)))
                 .andExpect(status().isNotFound());
         mvc.perform(get(CLASS).param("studentId", "999999").with(jwt().authorities(ADMIN, READ)))
