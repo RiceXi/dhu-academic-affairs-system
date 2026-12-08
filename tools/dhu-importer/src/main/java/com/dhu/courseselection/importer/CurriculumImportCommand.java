@@ -20,6 +20,14 @@ public final class CurriculumImportCommand {
     }
 
     public static void main(String[] args) throws IOException {
+        if (args.length > 0 && args[0].equals("catalog-batch")) {
+            CatalogBatchCommand.run(Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
+        if (args.length > 0 && args[0].equals("import-audit")) {
+            ImportAuditCommand.run(Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
         if (args.length > 0 && args[0].equals("teaching-draft")) {
             TeachingDraftCommand.run(Arrays.copyOfRange(args, 1, args.length));
             return;

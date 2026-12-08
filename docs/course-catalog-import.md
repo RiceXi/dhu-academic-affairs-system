@@ -1,6 +1,6 @@
 # 开课课程目录批次
 
-教务人员先复核开课预览，再将此次采用的课程以 JSON 批次提交。排除的行应保留在本地复核报告中。目录可用于课程代码和开课学院查询。教学班、容量和排课明细由教学任务接口维护。
+教务人员先复核开课预览，再用[离线导入工具](../tools/dhu-importer/README.md#生成开课目录入库请求)生成 JSON 批次。排除的行应保留在本地复核报告中。目录可用于课程代码和开课学院查询。教学班、容量和排课明细由教学任务接口维护。
 
 `POST /api/v1/admin/academic/catalog/batches` 接受 `termCode`、`source` 和 `courses`。学期须已在教务基础数据中登记。来源字段与[培养方案导入](curriculum-draft-import.md)相同。 `courses` 最多 5,000 条，每条包含字符串 `courseCode`、`courseName`、`credits`、`department` 和可选的 `sourceLocation`。来源位置用 `table` 和 `row`。
 
