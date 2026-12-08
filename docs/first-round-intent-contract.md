@@ -56,4 +56,12 @@
 
 ## 正式环境接入条件
 
-正式启动默认关闭志愿提交。启用 `enrollment.first-round.enabled=true` 前，注册 `StudentIdentityLookup`（已验签的主体到学生 ID）、`FirstRoundLookup`（含历史轮次）、`AcademicEligibility` 和 `IntentStore` 四个实现。资格接口需区分教学班确实不存在和来源暂不可用。数据源暂不可用时，适配器应按契约返回可重试错误。回执存储需以业务键建立唯一约束，在同一事务中协调志愿插入与冻结，并用真实 MySQL 验证。测试数据实现位于 src/test，正式构建只打包 src/main。
+首次志愿的正式存储由选课服务维护。配置 `enrollment.first-round.jdbc-url` 指向独立的空 MySQL 8 schema，用 `enrollment.first-round.username` 和 `enrollment.first-round.password` 注入连接凭据。这个配置启用 Flyway 迁移（历史表 `fr_schema_history`）、轮次查询、志愿回执存储和到期冻结任务。数据库用户需要建表和建视图权限。存储可独立于实时选课运行。
+
+教务确认轮次、学期、规则版本和开放窗口后，在该库的 `fr_round` 新增一行，填入 `round_id`、`term_id`、`rule_version`、`opens_ms`、`closes_ms`，时间均为 UTC Unix 毫秒。轮次配置导入后保持不可变，窗口按左闭右开处理。运行时仅由选课服务写入志愿和冻结状态。
+
+提交在锁定轮次行后重查原回执、窗口和规则版本。并发重复提交共用原回执，截止之后也可重放。任务默认每 5 秒扫描到期轮次（可通过 `enrollment.first-round.freeze-interval-ms` 调整），重复扫描保留首次冻结时间。新志愿在截止时即停止受理，无需等扫描。重启后继续处理已到期轮次。提交与冻结共用轮次行锁，多实例需保持时钟同步。
+
+本阶段冻结的是志愿候选集合和对应规则版本。下游按轮次读取 `fr_round.frozen_ms` 判定是否已冻结，再读 `fr_frozen_candidate` 获取学生与教学班业务键，空集合也可冻结。回执时间仅作审计。后续抽签还需固定资格与教学班容量输入，并实现录取、暂存及发布。
+
+正式启动默认关闭志愿提交。启用 `enrollment.first-round.enabled=true` 前，配置上述正式存储，并接入 `StudentIdentityLookup`（已验签的主体到学生 ID）及 `AcademicEligibility` 两个教务适配器。资格接口需区分教学班确实不存在和来源暂不可用。数据源暂不可用时，适配器应按契约返回可重试错误。测试数据实现位于 src/test，正式构建只打包 src/main。
