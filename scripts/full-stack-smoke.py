@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -32,6 +33,10 @@ CLASS_GROUP_CODE = "DEMO-SE-2026"
 STUDENT_CODE = "DEMO-STUDENT-001"
 TEACHER_CODE = "DEMO-TEACHER-001"
 COURSE_CODE = "DEMO-SE-PRACTICE"
+COURSE_NAME = "Enterprise Java Practice"
+GRADE_YEAR = 2026
+CURRICULUM_VERSION = "DEMO-V1"
+PREREQUISITE_COURSE_CODE = "DEMO-SE-FOUNDATIONS"
 ROUND_ID = 1
 
 
@@ -217,6 +222,92 @@ def ensure_record(
     return int(result["data"]["id"])
 
 
+def verify_curriculum(
+    admin_token: str,
+    student_token: str,
+    term_id: int,
+    teaching_class_id: int,
+    student_id: int,
+) -> None:
+    print("Importing and publishing a synthetic curriculum plan...")
+    plan = {
+        "gradeYear": GRADE_YEAR,
+        "majorCode": MAJOR_CODE,
+        "planVersion": CURRICULUM_VERSION,
+        "courses": [
+            {
+                "courseCode": PREREQUISITE_COURSE_CODE,
+                "courseName": "Software Engineering Foundations",
+                "credits": 2,
+                "suggestedTerm": "1A",
+            },
+            {
+                "courseCode": COURSE_CODE,
+                "courseName": COURSE_NAME,
+                "credits": 3,
+                "suggestedTerm": "1B",
+            },
+        ],
+    }
+    source_content = json.dumps(plan, sort_keys=True).encode("utf-8")
+    content_hash = hashlib.sha256(source_content).hexdigest()
+    plan["source"] = {
+        "sourceId": "manual-csv",
+        "sourceUrl": f"urn:dhu:manual-csv:{content_hash}",
+        "fetchedAt": "2026-12-08T00:00:00Z",
+        "contentHash": content_hash,
+        "parserVersion": "demo-curriculum-1",
+        "rawFileId": "demo/curriculum-plan.json",
+    }
+    plans_path = "/api/v1/admin/academic/curriculum/plans"
+    preview = api("POST", f"{plans_path}/preview", token=admin_token, body=plan)["data"]
+    if preview["reviewItems"]:
+        raise RuntimeError(f"Synthetic curriculum failed preview: {preview['reviewItems']}")
+    saved = api("POST", plans_path, token=admin_token, body=plan)["data"]
+    plan_id = saved["draft"]["id"]
+    published = api(
+        "POST", f"{plans_path}/{plan_id}/publish", token=admin_token, body={"basePlanId": 0}
+    )["data"]
+    if published["id"] != plan_id or published["status"] != "PUBLISHED":
+        raise RuntimeError("The synthetic curriculum plan was not published")
+
+    print("Checking the student's curriculum and enrollment prerequisite facts...")
+    student_plan = api("GET", "/api/v1/curriculum/me", token=student_token)["data"]
+    expected_courses = {
+        course["courseCode"]: course["suggestedTerm"] for course in plan["courses"]
+    }
+    student_courses = {
+        course["courseCode"]: course["suggestedTerm"] for course in student_plan["courses"]
+    }
+    if student_plan["version"] != published or student_courses != expected_courses:
+        raise RuntimeError("The student did not receive the expected published curriculum and courses")
+
+    prerequisite_codes = [PREREQUISITE_COURSE_CODE]
+    rule = api(
+        "PUT",
+        f"/api/v1/admin/academic/courses/{COURSE_CODE}/prerequisites",
+        token=admin_token,
+        body={"baseVersion": 0, "prerequisiteCourseCodes": prerequisite_codes},
+    )["data"]
+    if (
+        rule["courseCode"] != COURSE_CODE
+        or rule["version"] < 1
+        or rule["prerequisiteCourseCodes"] != prerequisite_codes
+    ):
+        raise RuntimeError("The synthetic prerequisite rule was not saved")
+    facts_path = (
+        f"/api/v1/admin/academic/enrollment/terms/{term_id}"
+        f"/teaching-classes/{teaching_class_id}?studentId={student_id}"
+    )
+    facts = api(
+        "GET",
+        facts_path,
+        token=admin_token,
+    )["data"]
+    if facts["prerequisites"] != rule or facts["student"]["studentId"] != student_id:
+        raise RuntimeError("Enrollment academic facts did not include the expected rule and student")
+
+
 def compose_exec(args: list[str], stdin: str) -> None:
     completed = subprocess.run(
         [*COMPOSE, "exec", "-T", *args],
@@ -244,7 +335,7 @@ def main() -> int:
     student_token = login(STUDENT_USERNAME, STUDENT_PASSWORD)
 
     print("Creating synthetic academic data through public application APIs...")
-    ensure_record(
+    term_id = ensure_record(
         "terms",
         TERM_CODE,
         record_body(
@@ -274,11 +365,11 @@ def main() -> int:
             CLASS_GROUP_CODE,
             "Software Engineering 2026 Class 1",
             parent_id=major_id,
-            grade_year=2026,
+            grade_year=GRADE_YEAR,
         ),
         admin_token,
     )
-    ensure_record(
+    student_id = ensure_record(
         "students",
         STUDENT_CODE,
         record_body(STUDENT_CODE, "Demo Student", parent_id=class_group_id),
@@ -305,7 +396,7 @@ def main() -> int:
         body={
             "termCode": TERM_CODE,
             "courseCode": COURSE_CODE,
-            "courseName": "Enterprise Java Practice",
+            "courseName": COURSE_NAME,
             "departmentCode": DEPARTMENT_CODE,
             "source": None,
             "classes": [
@@ -325,6 +416,7 @@ def main() -> int:
         },
     )
     teaching_class_id = int(teaching_task["data"]["draft"]["classes"][0]["id"])
+    verify_curriculum(admin_token, student_token, term_id, teaching_class_id, student_id)
 
     api(
         "PUT",
