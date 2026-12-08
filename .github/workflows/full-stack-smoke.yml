@@ -1,0 +1,148 @@
+name: Full Stack Smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+    paths:
+      - ".env.full-stack.example"
+      - ".dockerignore"
+      - "apps/**"
+      - "infra/compose/**"
+      - "infra/docker/**"
+      - "infra/nginx/**"
+      - "infra/observability/**"
+      - "libs/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "scripts/full-stack-smoke.py"
+      - "services/**"
+      - ".github/workflows/full-stack-smoke.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - ".env.full-stack.example"
+      - ".dockerignore"
+      - "apps/**"
+      - "infra/compose/**"
+      - "infra/docker/**"
+      - "infra/nginx/**"
+      - "infra/observability/**"
+      - "libs/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "scripts/full-stack-smoke.py"
+      - "services/**"
+      - ".github/workflows/full-stack-smoke.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-stack-smoke
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Full stack configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate scripts and Compose
+        shell: bash
+        run: |
+          python3 -m py_compile scripts/full-stack-smoke.py
+          sh -n infra/compose/mysql/create-databases.sh
+          docker compose \
+            --env-file .env.full-stack.example \
+            -f infra/compose/docker-compose.full.yml \
+            config --quiet
+
+  smoke:
+    name: Empty database full-stack demo
+    if: >-
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'run-full-stack-smoke')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      COMPOSE_FILE: infra/compose/docker-compose.full.yml
+      COMPOSE_ENV_FILE: .env.full-stack.ci
+      EDGE_PORT: "8088"
+      PROMETHEUS_PORT: "9090"
+      GRAFANA_PORT: "3000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Generate ephemeral demo credentials
+        shell: bash
+        run: |
+          cp .env.full-stack.example "$COMPOSE_ENV_FILE"
+          {
+            printf 'DEMO_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'DEMO_STUDENT_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'MYSQL_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'MYSQL_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
+            printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+          } >> "$COMPOSE_ENV_FILE"
+
+      - name: Validate shell scripts and Compose
+        shell: bash
+        run: |
+          python3 -m py_compile scripts/full-stack-smoke.py
+          docker compose --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" config --quiet
+
+      - name: Build images
+        run: docker compose --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" build
+
+      - name: Start clean full stack
+        run: >-
+          docker compose --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE"
+          up -d --wait --wait-timeout 300
+
+      - name: Run synthetic end-to-end smoke
+        run: python3 scripts/full-stack-smoke.py
+
+      - name: Verify Prometheus targets
+        shell: bash
+        run: |
+          for attempt in $(seq 1 30); do
+            targets="$(curl --fail --silent --show-error http://127.0.0.1:9090/api/v1/targets)"
+            if jq -e '
+              [.data.activeTargets[] | select(.labels.job == "campus-core" or .labels.job == "enrollment-service") | .health]
+              as $health
+              | ($health | length) == 2 and all($health[]; . == "up")
+            ' <<<"$targets"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Show container status
+        if: always()
+        run: docker compose --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" ps
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" logs --no-color
+
+      - name: Remove ephemeral environment
+        if: always()
+        run: docker compose --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" down -v
