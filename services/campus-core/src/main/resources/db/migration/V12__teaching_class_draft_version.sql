@@ -1,0 +1,1 @@
+ALTER TABLE teaching_class ADD COLUMN version INT NOT NULL DEFAULT 0;

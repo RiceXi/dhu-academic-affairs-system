@@ -53,6 +53,17 @@ class TeachingTaskStore {
                 .query((row, index) -> new Existing(row.getLong("id"), row.getString("fingerprint"))).optional();
     }
 
+    Optional<String> termCode(long taskId) {
+        return jdbc.sql("""
+                SELECT a.code FROM teaching_task t JOIN academic_term a ON a.id = t.term_id WHERE t.id = :task
+                """).param("task", taskId).query(String.class).optional();
+    }
+
+    boolean hasPublishedSchedule(long termId) {
+        return jdbc.sql("SELECT 1 FROM schedule_publish_log WHERE term_id = :term LIMIT 1")
+                .param("term", termId).query(Integer.class).optional().isPresent();
+    }
+
     long insert(Request request, long term, long department, String fingerprint) {
         long course = AcademicSql.ensureCourse(jdbc, request.courseCode(), request.courseName());
         var source = request.source() == null
@@ -82,6 +93,27 @@ class TeachingTaskStore {
                 .param("applied", section.appliedCount()).param("enrolled", section.enrolledCount())
                 .param("priority", section.majorPriority()).param("table", location == null ? null : location.table())
                 .param("row", location == null ? null : location.row()));
+        insertClassRelations(id, section);
+    }
+
+    void updateClass(long id, Section section) {
+        jdbc.sql("""
+                UPDATE teaching_class SET capacity = :capacity, major_priority = :priority, version = version + 1
+                WHERE id = :classId
+                """).param("classId", id).param("capacity", section.capacity())
+                .param("priority", section.majorPriority()).update();
+        jdbc.sql("DELETE FROM teaching_class_teacher WHERE teaching_class_id = :id").param("id", id).update();
+        jdbc.sql("DELETE FROM teaching_class_major WHERE teaching_class_id = :id").param("id", id).update();
+        jdbc.sql("""
+                DELETE FROM class_meeting_period WHERE meeting_id IN (
+                    SELECT id FROM class_meeting WHERE teaching_class_id = :id
+                )
+                """).param("id", id).update();
+        jdbc.sql("DELETE FROM class_meeting WHERE teaching_class_id = :id").param("id", id).update();
+        insertClassRelations(id, section);
+    }
+
+    private void insertClassRelations(long id, Section section) {
         for (String code : section.teacherCodes()) {
             int added = jdbc.sql("""
                     INSERT INTO teaching_class_teacher (teaching_class_id, teacher_id)
@@ -151,7 +183,8 @@ class TeachingTaskStore {
                     long id = row.getLong("id");
                     Integer table = row.getObject("source_table", Integer.class);
                     Integer line = row.getObject("source_row", Integer.class);
-                    return new ClassDetail(id, new Section(row.getString("selection_no"), row.getString("class_no"),
+                    return new ClassDetail(id, row.getInt("version"), new Section(
+                            row.getString("selection_no"), row.getString("class_no"),
                             row.getInt("capacity"), row.getObject("applied_count", Integer.class),
                             row.getObject("enrolled_count", Integer.class), row.getString("major_priority"),
                             teachers.getOrDefault(id, List.of()), majors.getOrDefault(id, List.of()),

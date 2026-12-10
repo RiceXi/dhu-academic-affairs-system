@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -59,6 +60,18 @@ class TeachingTaskController {
     @Operation(summary = "查询教学任务、各教学班和分段上课安排")
     public ApiResponse<TeachingTask.Detail> get(@PathVariable long id) {
         return ok(tasks.get(id));
+    }
+
+    @PutMapping("/{taskId}/classes/{classId}")
+    @Operation(summary = "按版本修改尚未发布课表的教学班草稿")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+            description = "返回已保存的教学班草稿和版本")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "草稿版本已变化或该学期已发布课表")
+    public ApiResponse<TeachingTask.ClassDetail> editClass(@PathVariable long taskId, @PathVariable long classId,
+                                                         @Valid @RequestBody TeachingTask.ClassEdit request,
+                                                         Principal actor) {
+        return ok(tasks.editClass(taskId, classId, request, actor.getName()));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
