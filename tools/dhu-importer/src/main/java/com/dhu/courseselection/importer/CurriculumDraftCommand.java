@@ -80,7 +80,7 @@ final class CurriculumDraftCommand {
         System.out.printf("%s | courses=%d%n", target, selected.size());
     }
 
-    private static List<JsonNode> readRecords(Path report, Path data, JsonNode document, String batchId) throws IOException {
+    static List<JsonNode> readRecords(Path report, Path data, JsonNode document, String batchId) throws IOException {
         List<JsonNode> rows = new ArrayList<>();
         switch (report.getFileName().toString()) {
             case "csv-preview.json" -> {

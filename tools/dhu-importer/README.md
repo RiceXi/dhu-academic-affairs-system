@@ -79,6 +79,16 @@ T10 从没有待复核项的培养方案批次中，按原始年级、专业名�
 
 生成的 `curriculum-draft-<哈希>.json` 保存于同批次报告目录，可提交到[培养方案预览和草稿接口](../../docs/curriculum-draft-import.md)。文件保留课程行位置及批次来源。若原始资料使用自定义表头，培养方案 CSV 可映射到 `totalHours`、`inClassHours`、`outClassHours`、`computerHours` 和 `labHours`，缺省时保留空值。
 
+## 生成开课目录入库请求
+
+复核 `offering-preview.json` 或开课目录的 `csv-preview.json` 后运行 `catalog-batch`，将请求提交到[开课目录批次接口](../../docs/course-catalog-import.md)。HTML 原文件放在 `data/raw`，用 `--raw-file-id` 提供相对该目录的文件标识。CSV 使用预览报告自带的文件标识。工具会重新核对原文件哈希。
+
+```powershell
+.\mvnw.cmd -pl tools/dhu-importer compile exec:java '-Dexec.args=catalog-batch --report data/reports/dhu/<批次ID>/offering-preview.json --raw-file-id dhu/catalog.html --reviewed-codes data/reports/approved-codes.json'
+```
+
+`--reviewed-codes` 指向复核通过的课程编号 JSON 数组，例如 `["010011","010012"]`。预览中有待复核行时必须提供该数组。数组只接受出现在预览有效记录里的编号，原始待复核记录继续保留。没有待复核项时可省略数组，生成请求使用全部有效记录。输出 `catalog-batch-<哈希>.json` 保留原始来源、课程编号前导零和行位置。
+
 ## 生成教学任务草稿请求
 
 先取得拟导入课程在同一学期和学院下的全部教学班。对本地 HTML 使用 `offerings --scope course-010011 --complete classes` 生成预览。处理多门课程的完整明细时，范围名称应与实际覆盖范围一致。批次如有待复核项，先处理复核。人工 CSV 使用 `csv --dataset classes` 生成预览，由操作人确认该课程明细完整。
@@ -88,3 +98,40 @@ T10 从没有待复核项的培养方案批次中，按原始年级、专业名�
 ```
 
 将示例路径和代码替换为实际值。HTML 的 `--raw-file-id` 是相对于 `data/raw` 的文件标识，命令会核对原文件和报告的 SHA-256。使用 `csv-preview.json` 时从报告读取来源。`teaching-draft-<哈希>.json` 只包含指定课程，可提交到[教学任务草稿接口](../../docs/teaching-task-import.md)。
+
+## 全量导入对账
+
+用一个本地清单登记验收目标和所用报告。下面使用合成数据，文件路径相对于清单所在目录。多个目标可以引用同一份预览。
+
+```json
+{
+  "targets": [
+    {
+      "dataset": "curriculum",
+      "gradeYear": 2026,
+      "major": "演示专业",
+      "planVersion": "v1",
+      "expectedRows": 1,
+      "reports": ["<培养方案批次ID>/import-summary.json"]
+    },
+    {
+      "dataset": "catalog",
+      "term": "20262027A",
+      "scope": "whole-term",
+      "expectedRows": 2,
+      "expectedKeys": ["010011", "010012"],
+      "importedRows": 2,
+      "reports": ["<开课批次ID>/offering-preview.json"]
+    }
+  ]
+}
+```
+
+```powershell
+.\mvnw.cmd -pl tools/dhu-importer compile exec:java '-Dexec.args=import-audit --manifest data/reports/dhu/acceptance-manifest.json'
+```
+
+- 培养方案可使用公开文件报告或人工 CSV 预览。专业名称和版本填写来源记录中的值。开课目录及教学班分别使用 `catalog` 和 `classes`，可引用 HTML 或对应的 CSV 预览。HTML 报告的学期及 `--scope` 须与目标一致，CSV 的覆盖范围由清单填写人确认。
+- 使用独立来源填写 `expectedRows`。可用 `expectedKeys` 比较具体记录，课程使用课程编号，教学班优先使用 `selection/000031`，只有班级序号时使用 `class/010011/01/演示学院`。缺少报告的目标填空数组。
+- 导入后用系统保存结果核对数量，再填 `importedRows`。报告列出批次、缺失或多余的编号、重复、待复核行位置及数量差异。同一批次重复引用只计一次。
+- `REVIEW_REQUIRED` 表示有缺项、重复、待复核记录或数量差异。`READY_FOR_IMPORT` 表示预览与清单相符，还没有提交已入库数量。`COUNTS_MATCH` 表示三组数量一致，入库数量来自填写人核对的结果。命令全程离线，生成 `data/reports/dhu/import-audit-<哈希>.json`。

@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -70,18 +69,7 @@ final class TeachingDraftCommand {
                 || !preview.result().reviewItems().isEmpty() || preview.scope().isEmpty()) {
             throw new IllegalArgumentException("Expected an HTML report with complete teaching classes and no review items");
         }
-        if (!rawFileId.matches("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
-                || List.of(rawFileId.split("/")).stream().anyMatch(part -> part.equals(".") || part.equals(".."))) {
-            throw new IllegalArgumentException("--raw-file-id must be a file ID relative to the raw data directory");
-        }
-        Path rawRoot = data.resolve("raw").toRealPath();
-        Path raw = rawRoot.resolve(rawFileId).toRealPath();
-        if (!raw.startsWith(rawRoot) || !Files.isRegularFile(raw) || Files.size(raw) > 20 * 1024 * 1024
-                || !CurriculumImport.sha256(Files.readAllBytes(raw)).equals(preview.contentHash())) {
-            throw new IllegalArgumentException("Raw HTML does not match the hash in the preview");
-        }
-        var source = new CurriculumImport.Provenance(preview.sourceId(), preview.sourceUrl(), preview.fetchedAt(),
-                preview.contentHash(), preview.parserVersion(), rawFileId);
+        var source = ImportReportSource.html(preview, data, rawFileId);
         return new Batch(preview.batchId(), preview.term(), source, preview.result().classes());
     }
 
