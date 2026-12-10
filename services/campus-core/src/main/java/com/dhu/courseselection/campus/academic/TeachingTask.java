@@ -49,6 +49,16 @@ final class TeachingTask {
     ) {
     }
 
+    record ClassEdit(
+            @JsonDeserialize(using = WholeNumber.class) @NotNull @Min(0) Integer baseVersion,
+            @JsonDeserialize(using = WholeNumber.class) @NotNull @Min(0) Integer capacity,
+            @Size(max = 500) String majorPriority,
+            @NotNull @Size(max = 30) List<@NotBlank @Pattern(regexp = CODE) String> teacherCodes,
+            @NotNull @Size(max = 200) List<@NotBlank @Pattern(regexp = CODE) String> majorCodes,
+            @NotNull @Size(max = 100) List<@NotNull @Valid Meeting> meetings
+    ) {
+    }
+
     @Schema(name = "TeachingClassMeeting")
     record Meeting(
             @JsonDeserialize(using = WholeNumber.class) @NotNull @Min(1) @Max(53) Integer firstWeek,
@@ -70,7 +80,7 @@ final class TeachingTask {
                    String departmentCode, String status) {
     }
 
-    record ClassDetail(long id, Section section) {
+    record ClassDetail(long id, int version, Section section) {
     }
 
     record Detail(Summary task, CurriculumPlan.Source source, List<ClassDetail> classes) {

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.MessageDigest;
@@ -62,9 +63,34 @@ class TeachingTaskService {
         return new Result(get(id), false);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Detail get(long id) {
-        return store.get(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "教学任务不存在"));
+        return store.get(id).orElseThrow(TeachingTaskService::taskNotFound);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ClassDetail editClass(long taskId, long classId, ClassEdit edit, String actor) {
+        long termId = store.lockTerm(store.termCode(taskId).orElseThrow(TeachingTaskService::taskNotFound));
+        var task = get(taskId);
+        var current = task.classes().stream().filter(section -> section.id() == classId).findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "指定教学任务下不存在该教学班"));
+        var old = current.section();
+        var revised = normalizeSection(new Section(old.selectionNo(), old.classNo(), edit.capacity(),
+                old.appliedCount(), old.enrolledCount(), edit.majorPriority(), edit.teacherCodes(),
+                edit.majorCodes(), edit.meetings(), old.sourceLocation()));
+        if (old.equals(revised)) {
+            return current;
+        }
+        if (current.version() != edit.baseVersion()) {
+            throw conflict("教学班版本已变化，请刷新草稿后重试");
+        }
+        if (!task.task().status().equals("DRAFT") || store.hasPublishedSchedule(termId)) {
+            throw conflict("学期课表已发布或教学任务已结束草稿阶段，无法修改教学班");
+        }
+        store.updateClass(classId, revised);
+        audit.recordInCurrentTransaction("TEACHING_CLASS_DRAFT_UPDATE", actor,
+                "teaching/tasks/" + taskId + "/classes/" + classId);
+        return new ClassDetail(classId, current.version() + 1, revised);
     }
 
     @Transactional(readOnly = true)
@@ -89,18 +115,22 @@ class TeachingTaskService {
             if (selection != null && !selectionNos.add(selection) || classNo != null && !classNos.add(classNo)) {
                 throw invalid("教学任务内存在重复的选课序号或班级序号");
             }
-            if (draft.enrolledCount() != null && draft.enrolledCount() > draft.capacity()) {
-                throw invalid("教学班已录人数超过容量");
-            }
-            classes.add(new Section(selection, classNo, draft.capacity(), draft.appliedCount(), draft.enrolledCount(),
-                    text(draft.majorPriority()), codes(draft.teacherCodes()), codes(draft.majorCodes()),
-                    meetings(draft.meetings()), draft.sourceLocation()));
+            classes.add(normalizeSection(draft));
         }
         var identifierOrder = Comparator.nullsLast(Comparator.<String>naturalOrder());
         classes.sort(Comparator.comparing(Section::selectionNo, identifierOrder)
                 .thenComparing(Section::classNo, identifierOrder));
         return new Request(upper(request.termCode()), upper(request.courseCode()), request.courseName().strip(),
                 upper(request.departmentCode()), source, classes);
+    }
+
+    private Section normalizeSection(Section draft) {
+        if (draft.enrolledCount() != null && draft.enrolledCount() > draft.capacity()) {
+            throw invalid("教学班已录人数超过容量");
+        }
+        return new Section(upper(draft.selectionNo()), upper(draft.classNo()), draft.capacity(), draft.appliedCount(),
+                draft.enrolledCount(), text(draft.majorPriority()), codes(draft.teacherCodes()), codes(draft.majorCodes()),
+                meetings(draft.meetings()), draft.sourceLocation());
     }
 
     private List<Meeting> meetings(List<Meeting> requested) {
@@ -154,5 +184,9 @@ class TeachingTaskService {
 
     private static BusinessException conflict(String message) {
         return new BusinessException(ErrorCode.CONFLICT, message);
+    }
+
+    private static BusinessException taskNotFound() {
+        return new BusinessException(ErrorCode.NOT_FOUND, "教学任务不存在");
     }
 }
