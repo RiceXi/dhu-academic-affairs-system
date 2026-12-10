@@ -134,4 +134,22 @@ T10 从没有待复核项的培养方案批次中，按原始年级、专业名�
 - 培养方案可使用公开文件报告或人工 CSV 预览。专业名称和版本填写来源记录中的值。开课目录及教学班分别使用 `catalog` 和 `classes`，可引用 HTML 或对应的 CSV 预览。HTML 报告的学期及 `--scope` 须与目标一致，CSV 的覆盖范围由清单填写人确认。
 - 使用独立来源填写 `expectedRows`。可用 `expectedKeys` 比较具体记录，课程使用课程编号，教学班优先使用 `selection/000031`，只有班级序号时使用 `class/010011/01/演示学院`。缺少报告的目标填空数组。
 - 导入后用系统保存结果核对数量，再填 `importedRows`。报告列出批次、缺失或多余的编号、重复、待复核行位置及数量差异。同一批次重复引用只计一次。
-- `REVIEW_REQUIRED` 表示有缺项、重复、待复核记录或数量差异。`READY_FOR_IMPORT` 表示预览与清单相符，还没有提交已入库数量。`COUNTS_MATCH` 表示三组数量一致，入库数量来自填写人核对的结果。命令全程离线，生成 `data/reports/dhu/import-audit-<哈希>.json`。
+- `REVIEW_REQUIRED` 表示有缺项、重复、待复核记录或数量差异。`READY_FOR_IMPORT` 表示预览与清单相符，还没有提交已入库数量。`COUNTS_MATCH` 表示计数一致。离线模式生成 `data/reports/dhu/import-audit-<哈希>.json`。
+
+### 从本项目回读入库记录
+
+正式验收时，在清单的目标对象中用 `readback` 替代 `importedRows`。以下以合成范围为例：
+
+- 培养方案目标填写 `"readback": {"planId": 17, "majorCode": "DEMO-SE"}`。ID 取自培养方案保存结果，回读时核对专业编号、入学年级和方案版本。原清单的 `major` 继续使用预览中的专业名。
+- 开课目录目标填写 `"readback": {"batchIds": [21, 22]}`。用同一目标范围内各批次保存结果返回的 ID，工具会核对学期并读取每个批次的所有分页。对账覆盖清单声明的批次。先核对批次清单是否覆盖验收范围。
+- 教学班目标填写 `"readback": {}` 读取整个学期，或填写 `"readback": {"courseCode": "010011", "departmentNames": {"DEMO-CS": "演示学院"}}` 读取指定课程。映射把系统院系代码转成预览里的原名称，供缺少选课序号时匹配 `class/课程代码/班级序号/学院`。保留编号的前导零。
+
+在当前终端设置本项目的 `DHU_IMPORT_API_TOKEN` 环境变量，使用具备 `academic:write` 权限的访问令牌。运行以下命令并将 URL 替换为本项目部署入口：
+
+```powershell
+.\mvnw.cmd -pl tools/dhu-importer compile exec:java '-Dexec.args=import-audit --manifest data/reports/dhu/acceptance-manifest.json --api-base-url http://127.0.0.1:8088'
+```
+
+工具通过 GET 回读。它会优先和验收清单的 `expectedKeys` 比较。省略该字段时使用预览中的有效编号作为基准。报告的 `readback` 段记录实际读取的方案、批次或教学任务 ID，以及读回记录数、唯一编号数、缺失、多余和重复编号。所有目标完成编号回读且无差异时，总状态为 `READBACK_MATCH`。混用人工核对数量的目标时，总状态最多为 `COUNTS_MATCH`。
+
+请在目标批次和教学任务保存完成后对账。请求失败、分页不完整或回读对象与目标范围不符时，命令报错且不写入本次验收报告。令牌只用于请求头，报告保存在本地。

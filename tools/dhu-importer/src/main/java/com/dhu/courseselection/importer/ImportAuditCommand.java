@@ -1,5 +1,6 @@
 package com.dhu.courseselection.importer;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -20,12 +21,16 @@ import static com.dhu.courseselection.importer.CurriculumImportCommand.require;
 
 final class ImportAuditCommand {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Set<String> OPTIONS = Set.of("--manifest", "--data-dir");
+    private static final Set<String> OPTIONS = Set.of("--manifest", "--data-dir", "--api-base-url");
 
     private ImportAuditCommand() {
     }
 
     static void run(String[] args) throws IOException {
+        run(args, System.getenv("DHU_IMPORT_API_TOKEN"));
+    }
+
+    static void run(String[] args, String apiToken) throws IOException {
         var options = CurriculumImportCommand.parse(args, OPTIONS);
         Path manifestFile = Path.of(require(options, "--manifest")).toAbsolutePath();
         Path data = Path.of(options.getOrDefault("--data-dir", "data")).toAbsolutePath();
@@ -34,6 +39,8 @@ final class ImportAuditCommand {
         if (manifest == null || manifest.targets() == null || manifest.targets().isEmpty()) {
             throw new IllegalArgumentException("Expected a manifest with at least one target");
         }
+        boolean needsApi = manifest.targets().stream().anyMatch(target -> target != null && target.readback() != null);
+        var api = needsApi ? new ImportReadback(require(options, "--api-base-url"), apiToken) : null;
         var results = new ArrayList<TargetResult>();
         var scopes = new HashSet<Scope>();
         for (Target target : manifest.targets()) {
@@ -41,11 +48,12 @@ final class ImportAuditCommand {
             if (!scopes.add(scope)) {
                 throw new IllegalArgumentException("The manifest contains a duplicate target scope");
             }
-            results.add(check(target, scope, manifestFile.getParent(), data));
+            results.add(check(target, scope, manifestFile.getParent(), data, api));
         }
         String status = results.stream().anyMatch(row -> "REVIEW_REQUIRED".equals(row.status())) ? "REVIEW_REQUIRED"
                 : results.stream().anyMatch(row -> "READY_FOR_IMPORT".equals(row.status()))
-                        ? "READY_FOR_IMPORT" : "COUNTS_MATCH";
+                        ? "READY_FOR_IMPORT" : results.stream().allMatch(row -> "READBACK_MATCH".equals(row.status()))
+                                ? "READBACK_MATCH" : "COUNTS_MATCH";
         var report = new AuditResult(status, results);
         byte[] output = JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(report);
         String hash = CurriculumImport.sha256(output);
@@ -82,7 +90,11 @@ final class ImportAuditCommand {
         };
     }
 
-    private static TargetResult check(Target target, Scope scope, Path manifestDirectory, Path data) throws IOException {
+    private static TargetResult check(Target target, Scope scope, Path manifestDirectory, Path data, ImportReadback api)
+            throws IOException {
+        if (target.readback() != null && target.importedRows() != null) {
+            throw new IllegalArgumentException("Use either readback or importedRows for a target");
+        }
         var batches = new TreeMap<String, Batch>();
         for (String name : target.reports()) {
             if (blank(name)) {
@@ -96,7 +108,8 @@ final class ImportAuditCommand {
         }
         var rows = batches.values().stream().flatMap(batch -> batch.rows().stream()).toList();
         var duplicates = new TreeSet<String>();
-        var distinct = distinctKeys(rows, duplicates);
+        var selections = classSelections(rows);
+        var distinct = distinctKeys(rows, selections, duplicates);
         var missing = new TreeSet<String>();
         var unexpected = new TreeSet<String>();
         if (target.expectedKeys() != null) {
@@ -104,6 +117,9 @@ final class ImportAuditCommand {
             if (expected.size() != target.expectedRows() || expected.size() != target.expectedKeys().size()
                     || expected.stream().anyMatch(ImportAuditCommand::blank)) {
                 throw new IllegalArgumentException("Expected keys must be nonblank, distinct and match expectedRows");
+            }
+            if (target.readback() != null) {
+                expected = new HashSet<>(expected.stream().map(key -> resolveKey(key, selections)).toList());
             }
             missing.addAll(expected);
             missing.removeAll(distinct);
@@ -119,14 +135,36 @@ final class ImportAuditCommand {
         if (!missing.isEmpty() || !unexpected.isEmpty()) problems.add("STAGED_KEY_MISMATCH");
         if (!duplicates.isEmpty()) problems.add("DUPLICATE_KEYS");
         if (!reviewBatches.isEmpty()) problems.add("PENDING_REVIEW");
-        if (target.importedRows() != null && target.importedRows().intValue() != target.expectedRows()) {
+        var readback = target.readback() == null ? null : compareReadback(
+                target, rows, api.read(scope, target.readback()), problems);
+        Integer importedRows = readback == null ? target.importedRows() : Integer.valueOf(readback.rows());
+        if (importedRows != null && importedRows.intValue() != target.expectedRows()) {
             problems.add("IMPORTED_COUNT_MISMATCH");
         }
         String status = !problems.isEmpty() ? "REVIEW_REQUIRED"
-                : target.importedRows() == null ? "READY_FOR_IMPORT" : "COUNTS_MATCH";
-        return new TargetResult(scope, status, target.expectedRows(), rows.size(), distinct.size(), target.importedRows(),
+                : readback != null ? "READBACK_MATCH" : importedRows == null ? "READY_FOR_IMPORT" : "COUNTS_MATCH";
+        return new TargetResult(scope, status, target.expectedRows(), rows.size(), distinct.size(), importedRows,
                 List.copyOf(batches.keySet()), List.copyOf(duplicates), List.copyOf(missing),
-                List.copyOf(unexpected), reviewBatches, problems);
+                List.copyOf(unexpected), reviewBatches, problems, readback);
+    }
+
+    private static ReadbackResult compareReadback(Target target, List<Row> staged, ImportReadback.Records saved,
+                                                  List<String> problems) {
+        var combined = new ArrayList<>(staged);
+        combined.addAll(saved.rows());
+        var selections = classSelections(combined);
+        var duplicates = new TreeSet<String>();
+        var imported = distinctKeys(saved.rows(), selections, duplicates);
+        Set<String> expected = target.expectedKeys() == null ? distinctKeys(staged, selections, new TreeSet<>())
+                : new HashSet<>(target.expectedKeys().stream().map(key -> resolveKey(key, selections)).toList());
+        var missing = new TreeSet<>(expected);
+        missing.removeAll(imported);
+        var unexpected = new TreeSet<>(imported);
+        unexpected.removeAll(expected);
+        if (!missing.isEmpty() || !unexpected.isEmpty()) problems.add("IMPORTED_KEY_MISMATCH");
+        if (!duplicates.isEmpty()) problems.add("IMPORTED_DUPLICATE_KEYS");
+        return new ReadbackResult(saved.ids(), saved.rows().size(), imported.size(),
+                List.copyOf(missing), List.copyOf(unexpected), List.copyOf(duplicates));
     }
 
     private static Batch readBatch(Path file, Scope scope, Path data) throws IOException {
@@ -203,7 +241,7 @@ final class ImportAuditCommand {
         return node.isIntegralNumber() ? node.asInt() : null;
     }
 
-    private static Row courseRow(String code) {
+    static Row courseRow(String code) {
         if (!CurriculumRows.courseCode(code)) {
             throw new IllegalArgumentException("Report contains an invalid course code");
         }
@@ -211,30 +249,42 @@ final class ImportAuditCommand {
     }
 
     private static Row classRow(HtmlOfferingParser.TeachingClass row) {
-        courseRow(row.courseCode());
-        String selection = blank(row.selectionNo()) ? "" : "selection/" + row.selectionNo();
-        String classNumber = blank(row.classNo()) ? "" : row.classNumberKey() + "/" + row.department();
+        return classRow(row.courseCode(), row.selectionNo(), row.classNo(), row.department());
+    }
+
+    static Row classRow(String courseCode, String selectionNo, String classNo, String department) {
+        courseRow(courseCode);
+        String selection = blank(selectionNo) ? "" : "selection/" + selectionNo;
+        String classNumber = blank(classNo) ? "" : "class/" + courseCode + "/" + classNo + "/" + department;
         if (selection.isEmpty() && classNumber.isEmpty()) {
             throw new IllegalArgumentException("Teaching class has no selection number or class number");
         }
         return new Row(selection, classNumber);
     }
 
-    private static Set<String> distinctKeys(List<Row> rows, Set<String> duplicates) {
+    private static Map<String, Set<String>> classSelections(List<Row> rows) {
         Map<String, Set<String>> selectionsByClass = new HashMap<>();
         for (var row : rows) {
             if (!row.key().isEmpty() && !row.classNumber().isEmpty()) {
                 selectionsByClass.computeIfAbsent(row.classNumber(), ignored -> new TreeSet<>()).add(row.key());
             }
         }
-        selectionsByClass.forEach((classNumber, selections) -> {
-            if (selections.size() > 1) duplicates.add(classNumber);
+        return selectionsByClass;
+    }
+
+    private static String resolveKey(String key, Map<String, Set<String>> selections) {
+        var matches = selections.getOrDefault(key, Set.of());
+        return matches.size() == 1 ? matches.iterator().next() : key;
+    }
+
+    private static Set<String> distinctKeys(List<Row> rows, Map<String, Set<String>> selections, Set<String> duplicates) {
+        classSelections(rows).forEach((classNumber, choices) -> {
+            if (choices.size() > 1) duplicates.add(classNumber);
         });
         var distinct = new HashSet<String>();
         for (var row : rows) {
             String key = row.key().isEmpty()
-                    ? selectionsByClass.getOrDefault(row.classNumber(), Set.of()).stream().findFirst().orElse(row.classNumber())
-                    : row.key();
+                    ? resolveKey(row.classNumber(), selections) : row.key();
             if (!distinct.add(key)) duplicates.add(key);
         }
         return distinct;
@@ -249,13 +299,13 @@ final class ImportAuditCommand {
 
     private record Target(String dataset, Integer gradeYear, String major, String planVersion, String term,
                           String scope, Integer expectedRows, Integer importedRows, List<String> reports,
-                          List<String> expectedKeys) {
+                          List<String> expectedKeys, ImportReadback.Target readback) {
     }
 
-    private record Scope(String dataset, Integer gradeYear, String major, String planVersion, String term, String scope) {
+    record Scope(String dataset, Integer gradeYear, String major, String planVersion, String term, String scope) {
     }
 
-    private record Row(String key, String classNumber) {
+    record Row(String key, String classNumber) {
     }
 
     private record Batch(String id, List<Row> rows, List<ReviewLine> reviewItems) {
@@ -267,7 +317,12 @@ final class ImportAuditCommand {
     private record TargetResult(Scope scope, String status, int expectedRows, int stagedRows, int uniqueRows,
                                 Integer importedRows, List<String> batchIds, List<String> duplicateKeys,
                                 List<String> missingKeys, List<String> unexpectedKeys,
-                                Map<String, List<ReviewLine>> reviewBatches, List<String> problems) {
+                                Map<String, List<ReviewLine>> reviewBatches, List<String> problems,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) ReadbackResult readback) {
+    }
+
+    private record ReadbackResult(List<Long> ids, int rows, int uniqueRows, List<String> missingKeys,
+                                  List<String> unexpectedKeys, List<String> duplicateKeys) {
     }
 
     private record AuditResult(String status, List<TargetResult> targets) {
