@@ -4,13 +4,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -132,6 +136,82 @@ class ImportReconciliationTest {
             }
             assertTrue(matches.containsAll(List.of("READY_FOR_IMPORT", "COUNTS_MATCH")));
         }
+    }
+
+    @Test
+    void comparesEveryCatalogPageEvenWhenTheImportedCountMatches() throws Exception {
+        var rows = new StringBuilder(CSV_CATALOG);
+        var codes = new ArrayList<String>();
+        for (int index = 1; index <= 101; index++) {
+            String code = String.format(Locale.ROOT, "%06d", index);
+            codes.add(code);
+            rows.append(code).append(",演示课程,3,演示学院\n");
+        }
+        var manifest = JSON.createObjectNode();
+        var target = offering(manifest.putArray("targets"), "catalog", codes.size(),
+                csv("catalog.csv", "catalog", rows.toString()));
+        target.putObject("readback").putArray("batchIds").add(7);
+        Path input = data.resolve("manifest.json");
+        JSON.writeValue(input.toFile(), manifest);
+
+        var lastCode = new AtomicReference<>(codes.getLast());
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/admin/academic/catalog/batches/7", exchange -> {
+            try (exchange) {
+                if (!"GET".equals(exchange.getRequestMethod())
+                        || !"Bearer synthetic-token".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    exchange.sendResponseHeaders(403, -1);
+                    return;
+                }
+                boolean second = "page=2&size=100".equals(exchange.getRequestURI().getQuery());
+                var response = JSON.createObjectNode().put("code", "OK");
+                var page = response.putObject("data").put("batchId", 7).put("termCode", TERM).putObject("courses")
+                        .put("page", second ? 2 : 1).put("size", 100).put("total", 101);
+                var items = page.putArray("items");
+                (second ? List.of(lastCode.get()) : codes.subList(0, 100))
+                        .forEach(code -> items.addObject().put("courseCode", code));
+                byte[] body = JSON.writeValueAsBytes(response);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        String url = "http://127.0.0.1:" + server.getAddress().getPort();
+        String[] args = {"--manifest", input.toString(), "--data-dir", data.toString(), "--api-base-url", url};
+        try {
+            ImportAuditCommand.run(args, "synthetic-token");
+            var matched = read(only("import-audit-.*\\.json"));
+            assertEquals("READBACK_MATCH", matched.path("status").asText());
+            assertEquals(101, matched.at("/targets/0/readback/uniqueRows").asInt());
+
+            lastCode.set("999999");
+            ImportAuditCommand.run(args, "synthetic-token");
+            var mismatch = auditWithStatus("REVIEW_REQUIRED");
+            assertEquals(101, mismatch.at("/targets/0/importedRows").asInt());
+            assertEquals("000101", mismatch.at("/targets/0/readback/missingKeys/0").asText());
+            assertEquals("999999", mismatch.at("/targets/0/readback/unexpectedKeys/0").asText());
+
+            lastCode.set("000001");
+            ImportAuditCommand.run(args, "synthetic-token");
+            var duplicate = auditWithStatus("REVIEW_REQUIRED", "000001");
+            assertEquals(100, duplicate.at("/targets/0/readback/uniqueRows").asInt());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private JsonNode auditWithStatus(String status, String... duplicateKeys) throws Exception {
+        try (var reports = Files.list(data.resolve("reports/dhu"))) {
+            for (Path path : reports.filter(p -> p.getFileName().toString().startsWith("import-audit-")).toList()) {
+                var result = read(path);
+                var keys = result.at("/targets/0/readback/duplicateKeys");
+                if (status.equals(result.path("status").asText()) && keys.size() == duplicateKeys.length
+                        && (duplicateKeys.length == 0 || duplicateKeys[0].equals(keys.get(0).asText()))) {
+                    return result;
+                }
+            }
+        }
+        throw new AssertionError("No readback report with status " + status);
     }
 
     private ObjectNode offering(ArrayNode targets, String dataset, int expected, Path... reports) {
