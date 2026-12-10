@@ -1,0 +1,235 @@
+name: dhu-academic-affairs-full
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-course_selection}
+      MYSQL_USER: ${MYSQL_USER:-course_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-demo_course_app_local_only}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-demo_root_local_only}
+      ENROLLMENT_DATABASE: ${ENROLLMENT_DATABASE:-course_selection_enrollment}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  mysql-init:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-demo_root_local_only}
+      MYSQL_USER: ${MYSQL_USER:-course_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-demo_course_app_local_only}
+      ENROLLMENT_DATABASE: ${ENROLLMENT_DATABASE:-course_selection_enrollment}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-course_selection}
+    volumes:
+      - ./mysql:/opt/mysql-init:ro
+    entrypoint: ["/bin/sh", "/opt/mysql-init/create-databases.sh"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  kafka:
+    image: apache/kafka:4.4.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+
+  kafka-init:
+    image: apache/kafka:4.4.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092
+        --create --if-not-exists --topic enrollment.realtime.v1
+        --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092
+        --create --if-not-exists --topic enrollment.realtime.v1.DLT
+        --partitions 3 --replication-factor 1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  campus-core:
+    build:
+      context: ../..
+      dockerfile: infra/docker/backend.Dockerfile
+      args:
+        MODULE: services/campus-core
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-course_selection}
+      MYSQL_USER: ${MYSQL_USER:-course_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-demo_course_app_local_only}
+      JWT_SECRET: ${JWT_SECRET:-demo-only-jwt-secret-change-before-any-shared-use}
+      JWT_ISSUER: ${JWT_ISSUER:-dhu-course-selection-demo}
+      BOOTSTRAP_ENABLED: "true"
+      BOOTSTRAP_ADMIN_USERNAME: ${DEMO_ADMIN_USERNAME:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-demo_admin_local_only}
+      BOOTSTRAP_ADMIN_DISPLAY_NAME: 演示管理员
+      BOOTSTRAP_STUDENT_USERNAME: ${DEMO_STUDENT_USERNAME:-student}
+      BOOTSTRAP_STUDENT_PASSWORD: ${DEMO_STUDENT_PASSWORD:-demo_student_local_only}
+      BOOTSTRAP_STUDENT_DISPLAY_NAME: 演示学生
+      TIMETABLE_ENROLLMENT_BASE_URL: http://enrollment-service:8081
+    depends_on:
+      mysql-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  enrollment-service:
+    build:
+      context: ../..
+      dockerfile: infra/docker/backend.Dockerfile
+      args:
+        MODULE: services/enrollment-service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8081
+      ENROLLMENT_REALTIME_ENABLED: "true"
+      ENROLLMENT_REALTIME_JDBC_URL: jdbc:mysql://mysql:3306/${ENROLLMENT_DATABASE:-course_selection_enrollment}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      ENROLLMENT_REALTIME_USERNAME: ${MYSQL_USER:-course_app}
+      ENROLLMENT_REALTIME_PASSWORD: ${MYSQL_PASSWORD:-demo_course_app_local_only}
+      ENROLLMENT_REALTIME_TOPIC: enrollment.realtime.v1
+      ENROLLMENT_REALTIME_CONCURRENCY: 3
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      JWT_SECRET: ${JWT_SECRET:-demo-only-jwt-secret-change-before-any-shared-use}
+      JWT_ISSUER: ${JWT_ISSUER:-dhu-course-selection-demo}
+    depends_on:
+      mysql-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  edge:
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${EDGE_BIND_ADDRESS:-127.0.0.1}:${EDGE_PORT:-8088}:8080"
+    depends_on:
+      campus-core:
+        condition: service_healthy
+      enrollment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0}
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./prometheus.full.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      campus-core:
+        condition: service_healthy
+      enrollment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:11.6.0}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-demo_grafana_local_only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  mysql-data:
+  redis-data:
+  kafka-data:
+  prometheus-data:
+  grafana-data:

@@ -17,11 +17,14 @@ class EnrollmentAcademicFacts {
     private final JdbcClient jdbc;
     private final IdentityDirectory identities;
     private final SchedulingStore schedules;
+    private final CoursePrerequisites prerequisites;
 
-    EnrollmentAcademicFacts(JdbcClient jdbc, IdentityDirectory identities, SchedulingStore schedules) {
+    EnrollmentAcademicFacts(JdbcClient jdbc, IdentityDirectory identities, SchedulingStore schedules,
+                            CoursePrerequisites prerequisites) {
         this.jdbc = jdbc;
         this.identities = identities;
         this.schedules = schedules;
+        this.prerequisites = prerequisites;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -59,7 +62,8 @@ class EnrollmentAcademicFacts {
         var student = studentId == null ? null : student(studentId);
         return new ClassFacts(termId, teachingClassId, section.termCode(), section.termActive(), section.courseCode(),
                 section.courseName(), section.departmentCode(), section.status(), section.capacity(),
-                section.majorPriority(), majors, student, publishedSchedule(termId, teachingClassId));
+                section.majorPriority(), majors, student, publishedSchedule(termId, teachingClassId),
+                prerequisites.get(section.courseCode()));
     }
 
     private StudentFacts student(long studentId) {
@@ -96,7 +100,7 @@ class EnrollmentAcademicFacts {
     record ClassFacts(long termId, long teachingClassId, String termCode, boolean termActive, String courseCode,
                       String courseName, String departmentCode, String teachingTaskStatus, int capacity,
                       String majorPriority, List<String> targetMajorCodes, StudentFacts student,
-                      PublishedSchedule publishedSchedule) {
+                      PublishedSchedule publishedSchedule, CoursePrerequisites.Configuration prerequisites) {
     }
 
     record PublishedSchedule(long revision, List<Slot> slots) {

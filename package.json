@@ -3,12 +3,16 @@
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "dev:student": "pnpm --filter @dhu/web-student dev",
-    "dev:admin": "pnpm --filter @dhu/web-admin dev"
+    "dev:admin": "pnpm --filter @dhu/web-admin dev",
+    "demo:up": "docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml up -d --build --wait --wait-timeout 300",
+    "demo:smoke": "python scripts/full-stack-smoke.py",
+    "demo:down": "docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml down",
+    "demo:reset": "docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml down -v"
   }
 }

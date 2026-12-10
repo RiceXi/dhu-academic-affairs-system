@@ -33,7 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class CurriculumPlanIntegrationTest {
     private static final String API = "/api/v1/admin/academic/curriculum/plans";
+    private static final String STUDENT_API = "/api/v1/curriculum/me";
     private static final SimpleGrantedAuthority WRITE = new SimpleGrantedAuthority("academic:write");
+    private static final SimpleGrantedAuthority STUDENT = new SimpleGrantedAuthority("ROLE_STUDENT");
 
     @Autowired
     private MockMvc mvc;
@@ -77,6 +79,76 @@ class CurriculumPlanIntegrationTest {
                 .param("r", "curriculum/plans/" + id).query(Integer.class).single()).isEqualTo(1);
         mvc.perform(get(API + "/" + id).with(jwt().authorities(WRITE))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.courses[0].courseName").value("演示课程"));
+    }
+
+    @Test
+    void publishesAndReplacesTheVersionVisibleToStudentsInTheSameCohort() throws Exception {
+        createMajor("PLAN-PUBLISH");
+        createMajor("PLAN-OTHER");
+        bindStudent("plan-reader", "PLAN-PUBLISH", 2026);
+        bindStudent("plan-other-year", "PLAN-PUBLISH", 2025);
+        bindStudent("plan-other-major", "PLAN-OTHER", 2026);
+        var original = draft("PLAN-PUBLISH", "v1", "PUB-C1");
+        long first = created(original);
+        long next = created(draft("PLAN-PUBLISH", "v2", "PUB-C2"));
+        created(draft("PLAN-PUBLISH", "v1", "PUB-OTHER").put("gradeYear", 2025));
+
+        mvc.perform(versions("plan-publish", "2026").with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].status").value("DRAFT"))
+                .andExpect(jsonPath("$.data[1].id").value(first));
+        mvc.perform(versions("plan-publish", "1899").with(jwt().authorities(WRITE)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(versions("plan-publish", "2026").with(jwt().authorities(STUDENT)))
+                .andExpect(status().isForbidden());
+        readPublished("plan-reader").andExpect(status().isNotFound());
+        mvc.perform(publishRequest(first, 0).with(jwt().authorities(STUDENT)))
+                .andExpect(status().isForbidden());
+
+        publish(first, 0).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+        publish(first, 0).andExpect(status().isOk());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = 'CURRICULUM_PLAN_PUBLISH' AND resource = :r")
+                .param("r", "curriculum/plans/" + first).query(Integer.class).single()).isEqualTo(1);
+        readPublished("plan-reader").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version.id").value(first))
+                .andExpect(jsonPath("$.data.courses[0].courseCode").value("PUB-C1"))
+                .andExpect(jsonPath("$.data.courses[0].hours.total").value(48))
+                .andExpect(jsonPath("$.data.courses[0].sourceLocation").doesNotExist())
+                .andExpect(jsonPath("$.data.source").doesNotExist());
+        readPublished("plan-other-year").andExpect(status().isNotFound());
+        readPublished("plan-other-major").andExpect(status().isNotFound());
+        readPublished("student").andExpect(status().isNotFound());
+        mvc.perform(get(STUDENT_API).with(jwt().authorities(WRITE))).andExpect(status().isForbidden());
+        mvc.perform(get(STUDENT_API)).andExpect(status().isUnauthorized());
+
+        publish(next, 0).andExpect(status().isConflict());
+        publish(next, first).andExpect(status().isOk());
+        publish(first, next).andExpect(status().isConflict());
+        mvc.perform(get(API + "/" + first).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("ARCHIVED"));
+        call("", original).andExpect(status().isOk()).andExpect(jsonPath("$.data.draft.id").value(first));
+        readPublished("plan-reader").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version.id").value(next))
+                .andExpect(jsonPath("$.data.courses[0].courseCode").value("PUB-C2"));
+
+        jdbc.sql("UPDATE student SET active = FALSE WHERE code = 'plan-reader'").update();
+        readPublished("plan-reader").andExpect(status().isNotFound());
+    }
+
+    @Test
+    void competingPublicationsWithTheSameBaseCanPublishOnlyOneVersion() throws Exception {
+        createMajor("PLAN-PUBLISH-RACE");
+        long first = created(draft("PLAN-PUBLISH-RACE", "v1", "PUB-RACE-1"));
+        long second = created(draft("PLAN-PUBLISH-RACE", "v2", "PUB-RACE-2"));
+        try (var threads = Executors.newFixedThreadPool(2)) {
+            var left = threads.submit(() -> publish(first, 0).andReturn().getResponse().getStatus());
+            var right = threads.submit(() -> publish(second, 0).andReturn().getResponse().getStatus());
+            assertThat(List.of(left.get(10, TimeUnit.SECONDS), right.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        }
+        assertThat(jdbc.sql("SELECT status FROM curriculum_plan WHERE id IN (:ids)")
+                .param("ids", List.of(first, second)).query(String.class).list())
+                .containsExactlyInAnyOrder("PUBLISHED", "DRAFT");
     }
 
     @Test
@@ -125,7 +197,10 @@ class CurriculumPlanIntegrationTest {
         mvc.perform(body("", validBody).with(jwt().authorities(new SimpleGrantedAuthority("academic:read"))))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['" + API + "/preview'].post.security[0].bearerAuth").isArray());
+                .andExpect(jsonPath("$.paths['" + API + "/preview'].post.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['" + API + "'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['" + API + "/{id}/publish'].post.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['" + STUDENT_API + "'].get.security[0].bearerAuth").isArray());
     }
 
     @Test
@@ -260,6 +335,45 @@ class CurriculumPlanIntegrationTest {
                 INSERT INTO major (code, name, department_id)
                 SELECT :major, '演示专业', id FROM department WHERE code = :department
                 """).param("major", code).param("department", department).update();
+    }
+
+    private void bindStudent(String username, String majorCode, int gradeYear) {
+        jdbc.sql("""
+                INSERT INTO app_user (username, password_hash, display_name) VALUES (:username, 'unused', '演示账号')
+                """).param("username", username).update();
+        jdbc.sql("""
+                INSERT INTO app_user_role (user_id, role_id)
+                SELECT u.id, r.id FROM app_user u CROSS JOIN app_role r WHERE u.username = :name AND r.code = 'STUDENT'
+                """).param("name", username).update();
+        jdbc.sql("""
+                INSERT INTO class_group (code, name, major_id, grade_year)
+                SELECT :name, '演示班级', id, :year FROM major WHERE code = :major
+                """).param("name", username).param("year", gradeYear).param("major", majorCode).update();
+        jdbc.sql("""
+                INSERT INTO student (code, name, class_group_id)
+                SELECT :name, '演示学生', id FROM class_group WHERE code = :name
+                """).param("name", username).update();
+        jdbc.sql("""
+                INSERT INTO timetable_account (user_id, student_id)
+                SELECT u.id, s.id FROM app_user u JOIN student s ON s.code = u.username WHERE u.username = :name
+                """).param("name", username).update();
+    }
+
+    private MockHttpServletRequestBuilder versions(String major, String year) {
+        return get(API).param("majorCode", major).param("gradeYear", year);
+    }
+
+    private MockHttpServletRequestBuilder publishRequest(long id, long base) {
+        return post(API + "/" + id + "/publish").contentType(MediaType.APPLICATION_JSON)
+                .content(json.createObjectNode().put("basePlanId", base).toString());
+    }
+
+    private ResultActions publish(long id, long base) throws Exception {
+        return mvc.perform(publishRequest(id, base).with(jwt().authorities(WRITE)));
+    }
+
+    private ResultActions readPublished(String username) throws Exception {
+        return mvc.perform(get(STUDENT_API).with(jwt().jwt(token -> token.subject(username)).authorities(STUDENT)));
     }
 
     private ObjectNode draft(String major, String version, String courseCode) throws Exception {

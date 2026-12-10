@@ -1,7 +1,7 @@
 # GitHub 公开仓库创建与配置清单
 
 > 主责：成员 A
-> 当前原则：先完成仓库、协作和工程骨架；GitHub Actions 在系统基本成型、构建命令稳定后再启用。
+> 当前状态：仓库、协作、分支保护、GitHub Actions 和 Projects 均已启用；本文件转为维护和复核清单。
 
 ## 1. 创建仓库前
 
@@ -38,20 +38,21 @@
 
 对 `main` 启用：
 
-- [ ] 禁止直接 Push。
-- [ ] 禁止 Force Push。
-- [ ] 禁止删除分支。
-- [ ] 合并前必须创建 Pull Request。
-- [ ] 至少一名非作者审批。
-- [ ] 新提交后自动撤销旧审批。
-- [ ] 所有评审对话解决后才能合并。
-- [ ] 要求线性历史。
+- [x] 禁止直接 Push。
+- [x] 禁止 Force Push。
+- [x] 禁止删除分支。
+- [x] 合并前必须创建 Pull Request。
+- [x] 至少一名非作者审批。
+- [x] 新提交后自动撤销旧审批。
+- [x] 所有评审对话解决后才能合并。
+- [x] 要求线性历史。
 
-当前阶段不强制状态检查。等 GitHub Actions 启用后，再增加：
+当前必需状态检查：
 
-- [ ] 后端构建与测试检查。
-- [ ] 前端类型检查与构建检查。
-- [ ] 依赖与敏感信息检查。
+- [x] `Backend verify`
+- [x] `Frontend build`
+- [x] `Local Markdown links`
+- [x] `Dependency review`
 
 ## 5. 合并策略
 
@@ -138,24 +139,19 @@ blocked
 - [ ] 检查 Actions 权限默认最小化；Actions 未启用时保持关闭。
 - [ ] 不把学校账号、Cookie、数据库导出和个人页面截图上传到公开仓库。
 
-## 10. GitHub Actions 启用时机
+## 10. GitHub Actions 当前流程
 
-GitHub Actions 不在建库时强制启用。满足以下条件后再创建流水线：
-
-1. Maven/pnpm 工程骨架已经可构建。
-2. 后端单元测试和前端类型检查命令稳定。
-3. Docker Compose 配置可重复启动。
-4. CI 不依赖个人机器、个人账号或未公开数据。
-5. 团队已确认测试运行时间和缓存策略。
-
-启用后优先添加：
+已启用：
 
 - `backend-ci`：格式、编译、单元测试。
-- `frontend-ci`：类型检查、Lint、构建。
-- `security-ci`：依赖扫描和敏感信息检查。
+- `frontend-ci`：类型检查与生产构建。
+- `security-ci`：Dependency Review。
 - `docs-ci`：Markdown 链接与模板检查。
+- `infra-smoke`：基础设施 Compose 启动验证。
+- `observability-smoke`：Prometheus、Grafana 和告警配置验证。
+- `full-stack-smoke`：PR 配置检查；`main` 或手动派发时执行空库全栈验收。
 
-不要在工程尚未成型时提交空跑、永远失败或伪造结果的 Workflow。
+完整容器验证不得在未合并的 Pull Request 上运行不可信代码。
 
 ## 11. 建库完成标准
 
