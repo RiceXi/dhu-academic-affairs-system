@@ -13,10 +13,15 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -105,6 +110,100 @@ class TeachingTaskIntegrationTest {
         save(body).andExpect(status().isBadRequest());
         mvc.perform(get(API).param("termCode", "TT-MISSING").param("page", "wrong")
                 .with(jwt().authorities(WRITE))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void correctsAnImportedClassWithoutChangingItsIdOrSource() throws Exception {
+        prerequisite("TT-EDIT");
+        var original = draft("TT-EDIT", "TT-C05", "000051");
+        var saved = save(original).andExpect(status().isCreated()).andReturn();
+        var data = json.readTree(saved.getResponse().getContentAsByteArray()).at("/data/draft");
+        long task = data.at("/task/id").asLong();
+        long section = data.at("/classes/0/id").asLong();
+        var edit = edit(0, 90);
+        edit.put("majorPriority", " 更新说明 ");
+        edit.putArray("teacherCodes").add("tt-edit-tchr");
+        edit.putArray("majorCodes").add("tt-edit-major");
+        edit.withArray("meetings").addObject().put("firstWeek", 1).put("lastWeek", 8).put("weekPattern", "ALL")
+                .put("dayOfWeek", 2).put("campus", "演示校区").put("room", "演示教室").putArray("periods").add(4).add(3);
+        var path = API + "/" + task + "/classes/" + section;
+
+        mvc.perform(put(path).with(jwt().authorities(new SimpleGrantedAuthority("academic:read")))
+                .contentType(MediaType.APPLICATION_JSON).content(edit.toString())).andExpect(status().isForbidden());
+        edit(path, edit).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(section))
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.section.selectionNo").value("000051"))
+                .andExpect(jsonPath("$.data.section.appliedCount").value(24))
+                .andExpect(jsonPath("$.data.section.enrolledCount").value(29))
+                .andExpect(jsonPath("$.data.section.sourceLocation.row").value(2))
+                .andExpect(jsonPath("$.data.section.capacity").value(90))
+                .andExpect(jsonPath("$.data.section.majorPriority").value("更新说明"))
+                .andExpect(jsonPath("$.data.section.teacherCodes[0]").value("TT-EDIT-TCHR"))
+                .andExpect(jsonPath("$.data.section.majorCodes[0]").value("TT-EDIT-MAJOR"))
+                .andExpect(jsonPath("$.data.section.meetings.length()").value(1))
+                .andExpect(jsonPath("$.data.section.meetings[0].periods[0]").value(3))
+                .andExpect(jsonPath("$.data.section.meetings[0].room").value("演示教室"));
+        edit(path, edit).andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+        edit(path, edit(0, 85)).andExpect(status().isConflict());
+        edit(path, edit(1, 28)).andExpect(status().isBadRequest());
+        var invalidReference = edit(1, 91);
+        invalidReference.putArray("teacherCodes").add("UNKNOWN-TEACHER");
+        edit(path, invalidReference).andExpect(status().isBadRequest());
+
+        save(original).andExpect(status().isOk()).andExpect(jsonPath("$.data.reused").value(true))
+                .andExpect(jsonPath("$.data.draft.source.rawFileId").value("dhu/offerings.html"))
+                .andExpect(jsonPath("$.data.draft.classes[0].version").value(1))
+                .andExpect(jsonPath("$.data.draft.classes[0].section.capacity").value(90))
+                .andExpect(jsonPath("$.data.draft.classes[0].section.meetings[0].room").value("演示教室"))
+                .andExpect(jsonPath("$.data.draft.classes[1].version").value(0));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = 'TEACHING_CLASS_DRAFT_UPDATE' AND resource = :path")
+                .param("path", "teaching/tasks/" + task + "/classes/" + section).query(Integer.class).single())
+                .isEqualTo(1);
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['" + API + "/{taskId}/classes/{classId}'].put.responses['409']").exists());
+    }
+
+    @Test
+    void preventsConcurrentOverwritesAndFreezesChangesWhenTheScheduleIsPublished() throws Exception {
+        prerequisite("TT-EDIT-RACE");
+        var saved = save(draft("TT-EDIT-RACE", "TT-C06", "000052"))
+                .andExpect(status().isCreated()).andReturn();
+        var data = json.readTree(saved.getResponse().getContentAsByteArray()).at("/data/draft");
+        long task = data.at("/task/id").asLong();
+        long section = data.at("/classes/0/id").asLong();
+        var path = API + "/" + task + "/classes/" + section;
+        var other = save(draft("TT-EDIT-RACE", "TT-C07", "000053"))
+                .andExpect(status().isCreated()).andReturn();
+        long otherTask = json.readTree(other.getResponse().getContentAsByteArray()).at("/data/draft/task/id").asLong();
+        edit(API + "/" + otherTask + "/classes/" + section, edit(0, 91)).andExpect(status().isNotFound());
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var first = workers.submit(() -> edit(path, edit(0, 91)).andReturn().getResponse().getStatus());
+            var second = workers.submit(() -> edit(path, edit(0, 92)).andReturn().getResponse().getStatus());
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        }
+
+        jdbc.sql("""
+                INSERT INTO schedule_publish_log (term_id, revision, actor, entry_count)
+                SELECT id, 1, 'demo', 1 FROM academic_term WHERE code = 'TT-EDIT-RACE'
+                """).update();
+        edit(path, edit(1, 105)).andExpect(status().isConflict());
+        mvc.perform(get(API + "/" + task).with(jwt().authorities(WRITE))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.classes[0].version").value(1));
+    }
+
+    private ObjectNode edit(int version, int capacity) {
+        var request = json.createObjectNode().put("baseVersion", version).put("capacity", capacity);
+        request.putArray("teacherCodes");
+        request.putArray("majorCodes");
+        request.putArray("meetings");
+        return request;
+    }
+
+    private ResultActions edit(String path, ObjectNode request) throws Exception {
+        return mvc.perform(put(path).with(jwt().authorities(WRITE)).contentType(MediaType.APPLICATION_JSON)
+                .content(request.toString()));
     }
 
     private void prerequisite(String prefix) {
