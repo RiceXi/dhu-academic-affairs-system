@@ -31,3 +31,10 @@ dd, .account, .notice { overflow-wrap: anywhere; }
   form { grid-template-columns: 1fr; }
   .topbar { align-items: flex-start; }
 }
+.actions, .fields { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+.fields > label { flex: 1 1 200px; min-width: 0; }
+.panel, .records { overflow-wrap: anywhere; }
+.panel button, .account button { min-height: 42px; padding: 6px 14px; }
+.actions a { padding: 8px; color: #842442; }
+.actions a.router-link-exact-active { font-weight: bold; text-decoration-thickness: 3px; }
+.records { padding-inline-start: 24px; }
