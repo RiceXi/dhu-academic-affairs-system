@@ -14,7 +14,7 @@ import java.util.Set;
 
 final class OfferingImportCommand {
     private static final int MAX_BYTES = 20 * 1024 * 1024;
-    private static final String PARSER_VERSION = "t08-3";
+    private static final String PARSER_VERSION = "t08-4";
     private static final String SOURCE_URL = "https://jwgl.dhu.edu.cn/dhu/PublicQuery/toPage";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> OPTIONS = Set.of(

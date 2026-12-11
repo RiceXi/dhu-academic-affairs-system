@@ -27,7 +27,7 @@ class TeachingDraftCommandTest {
                   <td colspan="3"><table>
                     <tr><td>1-16周(单周)</td><td>周一.5.6节</td><td>测试101</td></tr>
                     <tr><td>3-18周</td><td>周三.1.2节</td><td></td></tr>
-                    <tr><td>4-18周(双)</td><td>周四.3.4节</td><td>测试102</td></tr>
+                    <tr><td>2-16双周</td><td>周四.3.4节</td><td>测试102</td></tr>
                   </table></td></tr>
               <tr><td>010011</td><td>演示课程</td><td>演示学院</td><td>000032</td><td>2</td>
                   <td>60</td><td>0</td><td>4</td><td></td><td></td><td></td><td></td><td></td></tr>
@@ -57,6 +57,8 @@ class TeachingDraftCommandTest {
         assertEquals("ODD", section.at("/meetings/0/weekPattern").asText());
         assertTrue(section.at("/meetings/1/room").isNull());
         assertEquals("EVEN", section.at("/meetings/2/weekPattern").asText());
+        assertEquals(2, section.at("/meetings/2/firstWeek").asInt());
+        assertEquals(16, section.at("/meetings/2/lastWeek").asInt());
         assertTrue(output.at("/classes/1/meetings").isEmpty());
         assertFalse(output.toString().contains("合成姓名"));
     }
