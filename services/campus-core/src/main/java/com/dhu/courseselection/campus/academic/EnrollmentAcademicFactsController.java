@@ -24,8 +24,8 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestController
-@RequestMapping("/api/v1/admin/academic/enrollment")
-@PreAuthorize("hasRole('ADMIN') and hasAuthority('academic:read')")
+@RequestMapping({"/api/v1/admin/academic/enrollment", "/api/v1/internal/academic/enrollment"})
+@PreAuthorize("(hasRole('ADMIN') and hasAuthority('academic:read')) or hasAuthority('first-round:facts:read')")
 @SecurityRequirement(name = "bearerAuth")
 class EnrollmentAcademicFactsController {
     private final EnrollmentAcademicFacts facts;
