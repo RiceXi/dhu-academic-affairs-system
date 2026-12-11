@@ -19,7 +19,8 @@ const cases = integer('CASES', 150000);
 const rate = integer('RATE', 1000);
 const seconds = integer('SECONDS', 180);
 const sampleEvery = integer('SAMPLE_EVERY', 997);
-const base = 'http://127.0.0.1:' + integer('HTTP_PORT', 18081) + '/api/v1/enrollment';
+const origin = __ENV.BASE_URL || 'http://127.0.0.1:' + integer('HTTP_PORT', 18081);
+const base = origin + '/api/v1/enrollment';
 const secret = open(__ENV.T21_KEY_FILE);
 if (!['registration', 'withdrawal'].includes(scenario) || rate * seconds > cases ||
     classes < 20 || secret.trim().length < 32) {

@@ -1,4 +1,4 @@
-"""Seed or audit a disposable loopback T21 database and Redis mirror."""
+"""Seed or audit a disposable T21 database and Redis mirror."""
 import argparse
 import json
 import os
@@ -19,8 +19,9 @@ class Fixture:
         self.version = f"t21-{self.run}"
         self.prefix = f"dhu:rt:v:{self.version}:"
         self.hot = max(1, args.classes // 20)
-        self.r = redis.Redis(host="127.0.0.1", port=args.redis_port, db=args.redis_db, decode_responses=True)
-        self.db = pymysql.connect(host="127.0.0.1", port=args.mysql_port, user="t21",
+        self.r = redis.Redis(host=args.redis_host, port=args.redis_port, db=args.redis_db,
+                             password=os.environ.get("T21_REDIS_PASSWORD"), decode_responses=True)
+        self.db = pymysql.connect(host=args.mysql_host, port=args.mysql_port, user="t21",
                                   password=os.environ.get("T21_MYSQL_PASSWORD", ""),
                                   database=args.mysql_db, charset="utf8mb4")
 
@@ -154,8 +155,10 @@ def main():
     p.add_argument("--cases", type=int, default=150000)
     p.add_argument("--baseline", type=int, default=5)
     p.add_argument("--drain", type=int, default=180)
+    p.add_argument("--redis-host", default="127.0.0.1")
     p.add_argument("--redis-port", type=int, default=16379)
     p.add_argument("--redis-db", type=int, default=0)
+    p.add_argument("--mysql-host", default="127.0.0.1")
     p.add_argument("--mysql-port", type=int, default=19306)
     p.add_argument("--mysql-db", default="t21_perf")
     a = p.parse_args()

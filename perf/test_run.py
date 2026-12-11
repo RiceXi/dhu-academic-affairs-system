@@ -1,5 +1,6 @@
-"""Regression checks for stopping an interrupted k6 stage."""
+"""Regression checks for T21 test endpoints and interrupted load stages."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,50 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 import run
+import fixture
+
+
+class EndpointTest(unittest.TestCase):
+    def test_remote_stage_routes_preparation_sampling_load_and_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            key = Path(directory) / "fixture.key"
+            key.touch()
+            args = ["run.py", "withdrawal", "--run", "82", "--out", directory, "--key-file", str(key),
+                    "--base-url", "https://gateway.test:9443", "--redis-host", "cache.test",
+                    "--redis-port", "16380", "--redis-db", "3", "--mysql-host", "database.test",
+                    "--mysql-port", "19307"]
+            with (patch.dict(os.environ, {"T21_REDIS_PASSWORD": "synthetic-only"}), patch.object(sys, "argv", args),
+                  patch.object(run.subprocess, "run") as phase,
+                  patch.object(run.subprocess, "Popen") as load, patch.object(run.redis, "Redis") as sample,
+                  patch.object(run, "summarize", return_value={})):
+                phase.return_value = subprocess.CompletedProcess([], 0, stdout="")
+                load.return_value.poll.return_value = 0
+                load.return_value.returncode = 0
+                self.assertEqual(run.main(), 0)
+            self.assertEqual([c.args[0][3] for c in phase.call_args_list], ["seed", "audit"])
+            for c in phase.call_args_list:
+                command = c.args[0]
+                for flag, value in [("--redis-host", "cache.test"), ("--redis-port", "16380"),
+                                    ("--redis-db", "3"), ("--mysql-host", "database.test"),
+                                    ("--mysql-port", "19307")]:
+                    self.assertEqual(command[command.index(flag) + 1], value)
+            self.assertEqual(sample.call_args.kwargs["host"], "cache.test")
+            self.assertEqual(sample.call_args.kwargs["port"], 16380)
+            self.assertEqual(sample.call_args.kwargs["db"], 3)
+            self.assertEqual(sample.call_args.kwargs["password"], "synthetic-only")
+            self.assertIn("BASE_URL=https://gateway.test:9443", load.call_args.args[0])
+
+    def test_fixture_connects_to_the_configured_databases(self):
+        args = ["fixture.py", "audit", "registration", "--run", "82", "--redis-host", "cache.test",
+                "--redis-port", "16380", "--mysql-host", "database.test", "--mysql-port", "19307"]
+        with (patch.dict(os.environ, {"T21_REDIS_PASSWORD": "synthetic-only"}), patch.object(sys, "argv", args),
+              patch.object(fixture.redis, "Redis") as cache,
+              patch.object(fixture.pymysql, "connect") as sql,
+              patch.object(fixture.Fixture, "audit", return_value={"passed": True})):
+            self.assertEqual(fixture.main(), 0)
+        self.assertEqual((cache.call_args.kwargs["host"], cache.call_args.kwargs["port"]), ("cache.test", 16380))
+        self.assertEqual(cache.call_args.kwargs["password"], "synthetic-only")
+        self.assertEqual((sql.call_args.kwargs["host"], sql.call_args.kwargs["port"]), ("database.test", 19307))
 
 
 class StageCleanupTest(unittest.TestCase):

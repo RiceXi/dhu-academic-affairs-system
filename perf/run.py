@@ -1,10 +1,12 @@
 """Run one reproducible, independently seeded T21 arrival-rate stage (Python 3.12+)."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 
 import psutil
 import redis
@@ -32,21 +34,36 @@ def main():
     p.add_argument("--start-vus", type=int, default=32)
     p.add_argument("--max-vus", type=int, default=200)
     p.add_argument("--drain", type=int, default=180)
-    p.add_argument("--http-port", type=int, default=18081)
+    http = p.add_mutually_exclusive_group()
+    http.add_argument("--http-port", type=int, default=18081)
+    http.add_argument("--base-url", help="HTTP(S) origin of the test gateway or enrollment service")
+    p.add_argument("--redis-host", default="127.0.0.1")
+    p.add_argument("--redis-port", type=int, default=16379)
     p.add_argument("--redis-db", type=int, default=0)
+    p.add_argument("--mysql-host", default="127.0.0.1")
     p.add_argument("--mysql-db", default="t21_perf")
     p.add_argument("--mysql-port", type=int, default=19306)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--key-file", type=Path, required=True)
     p.add_argument("--k6", default="k6")
     a = p.parse_args()
+    base_url = a.base_url if a.base_url is not None else f"http://127.0.0.1:{a.http_port}"
+    try:
+        origin = urlsplit(base_url)
+        port = origin.port
+    except ValueError:
+        p.error("Invalid HTTP(S) origin.")
+    if (origin.scheme not in ("http", "https") or not origin.hostname or origin.username is not None
+            or origin.path not in ("", "/") or origin.query or origin.fragment or port == 0):
+        p.error("Use an HTTP(S) origin without credentials, path, query or fragment.")
     directory = Path(__file__).resolve().parent
     out = a.out.resolve() / str(a.run)
     out.mkdir(parents=True, exist_ok=False)
     cases = a.rate * a.seconds
     fixture = [str(directory / "fixture.py"), a.scenario, "--run", str(a.run), "--students", str(a.students),
                "--classes", str(a.classes), "--cases", str(cases), "--baseline", str(a.baseline),
-               "--drain", str(a.drain), "--redis-db", str(a.redis_db), "--mysql-db", a.mysql_db,
+               "--drain", str(a.drain), "--redis-host", a.redis_host, "--redis-port", str(a.redis_port),
+               "--redis-db", str(a.redis_db), "--mysql-host", a.mysql_host, "--mysql-db", a.mysql_db,
                "--mysql-port", str(a.mysql_port)]
 
     def phase(action):
@@ -64,7 +81,7 @@ def main():
     phase("seed")
     variables = dict(RUN=a.run, RATE=a.rate, SECONDS=a.seconds, STUDENTS=a.students, CLASSES=a.classes,
                      CASES=cases, SCENARIO=a.scenario, START_VUS=a.start_vus, MAX_VUS=a.max_vus,
-                     SAMPLE_EVERY=a.sample_every, T21_KEY_FILE=a.key_file.resolve(), HTTP_PORT=a.http_port,
+                     SAMPLE_EVERY=a.sample_every, T21_KEY_FILE=a.key_file.resolve(), BASE_URL=base_url.rstrip("/"),
                      RESULT=out / "k6.json")
     command = [a.k6, "run", "--quiet", "--log-output=none"]
     for k, v in variables.items():
@@ -73,7 +90,8 @@ def main():
     samples = []
     psutil.cpu_percent()
     start = time.monotonic()
-    with (redis.Redis(host="127.0.0.1", port=16379, db=a.redis_db, socket_timeout=2) as r,
+    with (redis.Redis(host=a.redis_host, port=a.redis_port, db=a.redis_db,
+                      password=os.environ.get("T21_REDIS_PASSWORD"), socket_timeout=2) as r,
           (out / "k6.stdout").open("w", encoding="utf-8") as console):
         process = subprocess.Popen(command, stdout=console)
         try:
