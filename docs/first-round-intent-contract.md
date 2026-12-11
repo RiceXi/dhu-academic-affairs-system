@@ -62,7 +62,7 @@
 
 提交在锁定轮次行后重查原回执、窗口和规则版本。并发重复提交共用原回执，截止之后也可重放。任务默认每 5 秒扫描到期轮次（可通过 `enrollment.first-round.freeze-interval-ms` 调整），重复扫描保留首次冻结时间。新志愿在截止时即停止受理，无需等扫描。重启后继续处理已到期轮次。提交与冻结共用轮次行锁，多实例需保持时钟同步。
 
-本阶段冻结的是志愿候选集合和对应规则版本。下游按轮次读取 `fr_round.frozen_ms` 判定是否已冻结，再读 `fr_frozen_candidate` 获取学生与教学班业务键，空集合也可冻结。回执时间仅作审计。后续抽签还需固定资格与教学班容量输入，并实现录取、暂存及发布。
+冻结任务固定候选业务键及规则版本，空轮次同样可以冻结。抽签服务锁定 `fr_round`，读取冻结视图 `fr_frozen_candidate` 以及同版本的资格和容量快照，用持久化种子生成可复算的录取批次。回执时间仅用于审计。教务可预览暂存结果，发布成功后学生即可查询本人的决定。操作步骤、输入摘要和第二轮交接见[录取与发布说明](first-round-allocation.md)，请求及响应见[批次 OpenAPI](first-round-batches.yaml)。
 
 正式启用 `enrollment.first-round.enabled=true` 前，在 campus-core 和 enrollment-service 的部署环境注入同一份随机生成的专用凭据 `ENROLLMENT_FIRSTROUND_ACADEMICTOKEN`（Spring 属性 `enrollment.first-round.academic-token`）。选课服务配置 `enrollment.first-round.academic-base-url` 为教务服务 HTTPS 源站，本机联调可使用回环 HTTP。生产环境应限制内部路由的网络访问并协调两服务轮换凭据。此凭据只授权内部学生绑定与教学班事实两个 GET 接口。学生 JWT 只在选课入口验签。
 

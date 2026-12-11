@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: 第一次选课批次与发布
+  version: 1.0.0
+  description: 管理员以 enrollment:write 抽签和发布，以 enrollment:read 预览和交接。学生只能读取本人的已发布结果。
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/admin/enrollment/first-rounds/{roundId}/draw:
+    post:
+      operationId: drawFirstRound
+      summary: 截止冻结后抽签并暂存，多次调用返回同一批次
+      parameters:
+        - { $ref: '#/components/parameters/roundId' }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Batch' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/enrollment/first-rounds/{roundId}/publish:
+    post:
+      operationId: publishFirstRound
+      summary: 原子发布已暂存的整批结果
+      parameters:
+        - { $ref: '#/components/parameters/roundId' }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Batch' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/enrollment/first-rounds/{roundId}/preview:
+    get:
+      operationId: previewFirstRound
+      summary: 教务复核暂存或已发布的教学班容量
+      parameters:
+        - { $ref: '#/components/parameters/roundId' }
+        - { $ref: '#/components/parameters/after' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Handoff' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/enrollment/first-rounds/{roundId}/handoff:
+    get:
+      operationId: handoffFirstRound
+      summary: 分页读取已发布的容量，按教学班编号升序
+      parameters:
+        - { $ref: '#/components/parameters/roundId' }
+        - { $ref: '#/components/parameters/after' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Handoff' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/enrollment/first-rounds/{roundId}/classes/{classId}/winners:
+    get:
+      operationId: listFirstRoundWinners
+      summary: 分页读取已发布的该班新录取学生编号，升序
+      parameters:
+        - { $ref: '#/components/parameters/roundId' }
+        - { $ref: '#/components/parameters/classId' }
+        - { $ref: '#/components/parameters/after' }
+        - { $ref: '#/components/parameters/limit' }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Winners' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/enrollment/first-rounds/{roundId}/results:
+    get:
+      operationId: readMyFirstRoundResults
+      summary: 查询本人结果，发布前 published=false 且列表为空
+      parameters:
+        - { $ref: '#/components/parameters/roundId' }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StudentResults' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    roundId: { name: roundId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    classId: { name: classId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    after: { name: after, in: query, required: false, schema: { type: integer, format: int64, minimum: 0, default: 0 } }
+    limit: { name: limit, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, maximum: 500, default: 100 } }
+  responses:
+    Error:
+      description: code 区分参数错误、未登录、无权限、轮次不存在、批次状态冲突或资格资料暂不可用。失败时 data 为 null。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Envelope' }
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, data, traceId]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        data: {}
+        traceId: { type: string }
+    Winners:
+      type: array
+      items: { type: integer, format: int64, minimum: 1 }
+    Batch:
+      type: object
+      required: [roundId, ruleVersion, state, candidateCount, admittedCount, drawnAt, publishedAt]
+      properties:
+        roundId: { type: integer, format: int64, minimum: 1 }
+        ruleVersion: { type: integer, format: int64, minimum: 1 }
+        state: { type: string, enum: [STAGED, PUBLISHED] }
+        candidateCount: { type: integer, minimum: 0 }
+        admittedCount: { type: integer, minimum: 0 }
+        drawnAt: { type: string, format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+    StudentResults:
+      type: object
+      required: [roundId, ruleVersion, published, outcomes]
+      properties:
+        roundId: { type: integer, format: int64, minimum: 1 }
+        ruleVersion: { type: integer, format: int64, minimum: 1 }
+        published: { type: boolean }
+        outcomes: { type: array, items: { $ref: '#/components/schemas/Outcome' } }
+    Outcome:
+      type: object
+      required: [teachingClassId, status, reason]
+      properties:
+        teachingClassId: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [ADMITTED, WAITLISTED, REJECTED] }
+        reason: { type: string }
+    Handoff:
+      type: object
+      required: [roundId, ruleVersion, snapshotSha256, classes]
+      properties:
+        roundId: { type: integer, format: int64, minimum: 1 }
+        ruleVersion: { type: integer, format: int64, minimum: 1 }
+        snapshotSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        classes: { type: array, items: { $ref: '#/components/schemas/ClassBalance' } }
+    ClassBalance:
+      type: object
+      required: [teachingClassId, capacity, occupiedBeforeDraw, admitted, remaining]
+      properties:
+        teachingClassId: { type: integer, format: int64, minimum: 1 }
+        capacity: { type: integer, minimum: 0 }
+        occupiedBeforeDraw: { type: integer, minimum: 0 }
+        admitted: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
