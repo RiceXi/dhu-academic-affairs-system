@@ -18,13 +18,15 @@ class EnrollmentAcademicFacts {
     private final IdentityDirectory identities;
     private final SchedulingStore schedules;
     private final CoursePrerequisites prerequisites;
+    private final CurriculumPlanStore curricula;
 
     EnrollmentAcademicFacts(JdbcClient jdbc, IdentityDirectory identities, SchedulingStore schedules,
-                            CoursePrerequisites prerequisites) {
+                            CoursePrerequisites prerequisites, CurriculumPlanStore curricula) {
         this.jdbc = jdbc;
         this.identities = identities;
         this.schedules = schedules;
         this.prerequisites = prerequisites;
+        this.curricula = curricula;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -60,10 +62,12 @@ class EnrollmentAcademicFacts {
                 WHERE r.teaching_class_id = :classId ORDER BY m.code
                 """).param("classId", teachingClassId).query(String.class).list();
         var student = studentId == null ? null : student(studentId);
+        var curriculumCredit = student == null ? null
+                : curricula.publishedCredit(student.majorCode(), student.gradeYear(), section.courseCode()).orElse(null);
         return new ClassFacts(termId, teachingClassId, section.termCode(), section.termActive(), section.courseCode(),
                 section.courseName(), section.departmentCode(), section.status(), section.capacity(),
                 section.majorPriority(), majors, student, publishedSchedule(termId, teachingClassId),
-                prerequisites.get(section.courseCode()));
+                prerequisites.get(section.courseCode()), curriculumCredit);
     }
 
     private StudentFacts student(long studentId) {
@@ -81,12 +85,13 @@ class EnrollmentAcademicFacts {
     private PublishedSchedule publishedSchedule(long termId, long teachingClassId) {
         return schedules.latest(termId).map(publication -> {
             var slots = jdbc.sql("""
-                    SELECT teaching_date, starts_at, ends_at
+                    SELECT teaching_date, starts_at, ends_at, week_no, first_period, last_period
                     FROM schedule_entry WHERE publication_id = :publication AND teaching_class_id = :classId
                     ORDER BY teaching_date, first_period
                     """).param("publication", publication.id()).param("classId", teachingClassId)
                     .query((row, index) -> new Slot(row.getObject("teaching_date", LocalDate.class),
-                            row.getObject("starts_at", LocalTime.class), row.getObject("ends_at", LocalTime.class))).list();
+                            row.getObject("starts_at", LocalTime.class), row.getObject("ends_at", LocalTime.class),
+                            row.getInt("week_no"), row.getInt("first_period"), row.getInt("last_period"))).list();
             return slots.isEmpty() ? null : new PublishedSchedule(publication.revision(), slots);
         }).orElse(null);
     }
@@ -100,13 +105,14 @@ class EnrollmentAcademicFacts {
     record ClassFacts(long termId, long teachingClassId, String termCode, boolean termActive, String courseCode,
                       String courseName, String departmentCode, String teachingTaskStatus, int capacity,
                       String majorPriority, List<String> targetMajorCodes, StudentFacts student,
-                      PublishedSchedule publishedSchedule, CoursePrerequisites.Configuration prerequisites) {
+                      PublishedSchedule publishedSchedule, CoursePrerequisites.Configuration prerequisites,
+                      CurriculumPlan.PublishedCredit curriculumCredit) {
     }
 
     record PublishedSchedule(long revision, List<Slot> slots) {
     }
 
-    record Slot(LocalDate date, LocalTime startsAt, LocalTime endsAt) {
+    record Slot(LocalDate date, LocalTime startsAt, LocalTime endsAt, int week, int firstPeriod, int lastPeriod) {
     }
 
     private record Section(String termCode, boolean termActive, String courseCode, String courseName, String status,

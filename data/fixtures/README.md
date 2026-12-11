@@ -7,3 +7,5 @@
 - 不含真实姓名、学号、成绩、个人课表和联系方式的测试记录。
 
 每条夹具应说明用途、来源类型和脱敏方式。
+
+- [第一次选课冻结输入](first-round-academic-snapshot.json)供 B 测试资格适配器。编号、学籍、课表和学分全部由人工构造，配套[只读契约](../../docs/first-round-intent-contract.md#b-的冻结输入)。

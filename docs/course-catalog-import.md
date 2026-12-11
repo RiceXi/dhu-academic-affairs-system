@@ -7,3 +7,17 @@
 录入成功返回 HTTP 201 和 `batchId`、`termCode`、`courseCount`、`reused`。相同来源和相同内容重试返回 HTTP 200，复用已有批次。新增、更新或省略部分课程后的提交会形成一个独立批次。目录保留课程和学院的源名称，课程库已有的名称会继续用于原有业务。
 
 `GET /api/v1/admin/academic/catalog/batches/{batchId}?page=1&size=20` 返回学期、来源以及 `courses` 分页对象，包含 `items`、`total`、`page` 和 `size`。每页最多 100 条。接口要求 `academic:write`。
+
+## 导入控制台
+
+- `GET /api/v1/admin/academic/catalog/batches?termCode=20262027A&page=1&size=20` 按学期分页列出已保存批次，最新批次 ID 在前。分页从 1 开始，`size` 为 1 至 100。每项包含 `batchId`、`termCode`、`sourceId`、`courseCount`、`createdAt` 和 `rollbackSupported`。从详情接口可分页查看该批次入库结果和完整来源。
+- `POST /api/v1/admin/academic/catalog/batches/preview?baseBatchId=21` 接收与保存相同的 JSON。基线须来自同一学期。省略基线时将所有有效行列为新增。响应包含 `baseBatchId`、`added`、`modified`（含 `before` 和 `after`）、`missing`、`unchanged` 和 `reviewItems`。差异为本次请求的完整结果。行号变化不算课程内容变更，`missing` 只用于人工核对。
+- `reviewItems` 非空时禁用提交。每项有 `field`、`reason` 和可能为空的 `sourceLocation`。例如 `{"field":"courses[3].courseCode","reason":"DUPLICATE_COURSE_CODE","sourceLocation":{"page":null,"table":1,"row":5}}`。字段类型、长度或必填校验用 `INVALID_FIELD`。原始文件解析异常从导入工具的本地预览报告取得，保留原表和行号。
+- 目录接口接收预处理后的 `application/json`，每次 1 至 5,000 门。PDF、HTML 和 CSV 先使用导入工具在本地解析。直接发送文件返回 HTTP 415（`COMMON_415`）。当前 Compose 网关的整个请求体限制为 20 MiB。网关 HTTP 413 可能没有业务 JSON，前端提示“请求体超过网关限制，请缩小单次范围”。
+- 所有操作使用 `academic:write`。按 `{code,message,data,traceId}` 读取业务响应。错误常见为 400 `COMMON_400`（格式、学期或分页）、403 `AUTH_403`（权限）、404 `COMMON_404`（指定批次不存在）。保存成功使用 `data.reused` 区分 201 新建与 200 复用。
+
+### 回滚与更正
+
+批次是按来源留存的快照，`rollbackSupported` 固定为 `false`。控制台禁用回滚按钮，显示“此批次不支持回滚。请更正数据、重新预览并导入新的批次。” 若仍调用 `POST /api/v1/admin/academic/catalog/batches/{batchId}/rollback`，已有批次得到 HTTP 409 和 `CATALOG_ROLLBACK_UNSUPPORTED`，历史记录保持可查。
+
+更正时使用经复核的新输入生成目录请求，预览确认后保存新批次，并把新 `batchId` 用于后续对账。目录批次无全局“当前”指针。选择新批次对账不会修改已发布课表、培养方案或课库旧名称。需要更正这些业务对象时分别按对应业务流程处理。
