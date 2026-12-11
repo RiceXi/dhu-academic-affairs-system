@@ -25,3 +25,12 @@
 ```
 
 在教务端 `/#academic` 可登录后体验六类资源的维护。先建立院系，再建专业和班级，随后添加学生与教师。为相关记录填写其列表中显示的 ID。
+
+## 首次选课服务只读入口
+
+选课服务使用独立的 Bearer 凭据调用以下两个 GET 接口。部署时在教务服务设置 `enrollment.first-round.academic-token`，使用随机生成的至少 32 个字符，存入部署密钥管理。通过 HTTPS 发送，开发机可走回环。轮换时同步更新两端；缺少配置或凭据失效时请求返回 401。
+
+- `/api/v1/internal/academic/enrollment/student-binding?username=...` 按已验签的学生主体查询绑定；确认没有绑定返回 404。
+- `/api/v1/internal/academic/enrollment/terms/{termId}/teaching-classes/{teachingClassId}` 返回指定学期的教学班事实，可附学生参数 `studentId`。响应与教务人员的同名查询一致。
+
+服务凭据只获得上述两项读取权限；写操作返回 403，普通学生 JWT 访问内部路由返回 401。[首次选课数据契约](../first-round-intent-contract.md)
