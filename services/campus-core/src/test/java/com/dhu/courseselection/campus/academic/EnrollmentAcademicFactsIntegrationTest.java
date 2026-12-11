@@ -48,6 +48,18 @@ class EnrollmentAcademicFactsIntegrationTest {
             "INSERT INTO course (id, code, name) VALUES (93001, '000031', '演示课程')",
             "INSERT INTO course (id, code, name) VALUES (93002, 'FACTS-PREQ', '演示先修课')",
             """
+            INSERT INTO curriculum_plan (id, grade_year, major_id, plan_version, status,
+                source_id, source_url, fetched_at, content_hash, parser_version, raw_file_id) VALUES
+                (93001, 2026, 93001, 'FACTS-V1', 'PUBLISHED', 'manual-csv', 'https://example.org/fixtures',
+                 '2026-12-10T00:00:00Z', REPEAT('a', 64), 'fixture-v1', 'fixtures/curriculum.csv'),
+                (93002, 2026, 93001, 'FACTS-V2', 'DRAFT', 'manual-csv', 'https://example.org/fixtures',
+                 '2026-12-11T00:00:00Z', REPEAT('b', 64), 'fixture-v1', 'fixtures/curriculum.csv');
+            """,
+            """
+            INSERT INTO curriculum_course (plan_id, course_id, course_name_snapshot, credits, suggested_term_code)
+            VALUES (93001, 93001, '演示课程', 2.5, '1A'), (93002, 93001, '演示课程', 4, '1A');
+            """,
+            """
             INSERT INTO teaching_task (id, term_id, course_id, department_id, course_name_snapshot, fingerprint)
             VALUES (93001, 93001, 93001, 93001, '教学任务中的名称', 'fixture');
             """,
@@ -82,7 +94,13 @@ class EnrollmentAcademicFactsIntegrationTest {
                 .andExpect(jsonPath("$.data.student.majorCode").value("FACTS-MAJOR"))
                 .andExpect(jsonPath("$.data.student.name").doesNotExist())
                 .andExpect(jsonPath("$.data.publishedSchedule.revision").value(2))
-                .andExpect(jsonPath("$.data.publishedSchedule.slots[0].date").value("2026-09-08"));
+                .andExpect(jsonPath("$.data.publishedSchedule.slots[0].date").value("2026-09-08"))
+                .andExpect(jsonPath("$.data.publishedSchedule.slots[0].week").value(1))
+                .andExpect(jsonPath("$.data.publishedSchedule.slots[0].firstPeriod").value(3))
+                .andExpect(jsonPath("$.data.publishedSchedule.slots[0].lastPeriod").value(4))
+                .andExpect(jsonPath("$.data.curriculumCredit.planId").value(93001))
+                .andExpect(jsonPath("$.data.curriculumCredit.planVersion").value("FACTS-V1"))
+                .andExpect(jsonPath("$.data.curriculumCredit.credits").value(2.5));
         mvc.perform(put("/api/v1/admin/academic/courses/000031/prerequisites")
                         .with(jwt().authorities(ADMIN, new SimpleGrantedAuthority("academic:write")))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -93,6 +111,7 @@ class EnrollmentAcademicFactsIntegrationTest {
         mvc.perform(get(API + "/terms/93001/teaching-classes/93002").with(jwt().authorities(ADMIN, READ)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.publishedSchedule").doesNotExist())
+                .andExpect(jsonPath("$.data.curriculumCredit").doesNotExist())
                 .andExpect(jsonPath("$.data.prerequisites.courseCode").value("000031"))
                 .andExpect(jsonPath("$.data.prerequisites.version").value(1))
                 .andExpect(jsonPath("$.data.prerequisites.prerequisiteCourseCodes[0]").value("FACTS-PREQ"));
