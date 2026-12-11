@@ -1,0 +1,63 @@
+{
+  "roundId": 101,
+  "termId": 93001,
+  "ruleVersion": 5,
+  "capturedAt": "2026-12-10T02:00:00Z",
+  "teachingClass": {
+    "teachingClassId": 205,
+    "courseCode": "000031",
+    "capacity": 30,
+    "targetMajorCodes": ["FACTS-MAJOR"],
+    "prerequisites": {
+      "courseCode": "000031",
+      "version": 1,
+      "prerequisiteCourseCodes": ["FACTS-PREQ"]
+    },
+    "curriculumCredit": {"planId": 93001, "planVersion": "FACTS-V1", "credits": 2.5},
+    "publishedSchedule": {
+      "revision": 2,
+      "slots": [
+        {"date": "2026-09-08", "startsAt": "10:00:00", "endsAt": "11:30:00", "week": 1, "firstPeriod": 3, "lastPeriod": 4}
+      ]
+    }
+  },
+  "student": {"studentId": 93001, "active": true, "registered": true, "gradeYear": 2026, "majorCode": "FACTS-MAJOR"},
+  "creditLimit": 20,
+  "cases": [
+    {
+      "name": "prerequisite-met-and-slots-touch",
+      "completedCourses": {"sourceVersion": "DEMO-TRANSCRIPT-V1", "courseCodes": ["FACTS-PREQ"]},
+      "currentCredits": 17.5,
+      "confirmedSlots": [{"date": "2026-09-08", "startsAt": "08:30:00", "endsAt": "10:00:00"}],
+      "expected": "ELIGIBLE"
+    },
+    {
+      "name": "prerequisite-missing",
+      "completedCourses": {"sourceVersion": "DEMO-TRANSCRIPT-V1", "courseCodes": []},
+      "currentCredits": 17.5,
+      "confirmedSlots": [],
+      "expected": "INELIGIBLE"
+    },
+    {
+      "name": "credit-limit-exceeded",
+      "completedCourses": {"sourceVersion": "DEMO-TRANSCRIPT-V1", "courseCodes": ["FACTS-PREQ"]},
+      "currentCredits": 18,
+      "confirmedSlots": [],
+      "expected": "INELIGIBLE"
+    },
+    {
+      "name": "actual-date-overlap",
+      "completedCourses": {"sourceVersion": "DEMO-TRANSCRIPT-V1", "courseCodes": ["FACTS-PREQ"]},
+      "currentCredits": 17.5,
+      "confirmedSlots": [{"date": "2026-09-08", "startsAt": "10:30:00", "endsAt": "12:00:00"}],
+      "expected": "INELIGIBLE"
+    },
+    {
+      "name": "completed-course-source-unavailable",
+      "completedCourses": null,
+      "currentCredits": 17.5,
+      "confirmedSlots": [],
+      "expected": "UNAVAILABLE"
+    }
+  ]
+}

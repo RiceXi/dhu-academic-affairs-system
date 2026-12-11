@@ -80,6 +80,19 @@ class CurriculumPlanStore {
                         .toList()));
     }
 
+    Optional<PublishedCredit> publishedCredit(String majorCode, int gradeYear, String courseCode) {
+        return jdbc.sql("""
+                SELECT p.id, p.plan_version, cc.credits
+                FROM curriculum_plan p
+                JOIN major m ON m.id = p.major_id
+                JOIN curriculum_course cc ON cc.plan_id = p.id
+                JOIN course c ON c.id = cc.course_id
+                WHERE m.code = :major AND p.grade_year = :year AND p.status = 'PUBLISHED' AND c.code = :course
+                """).param("major", majorCode).param("year", gradeYear).param("course", courseCode)
+                .query((row, index) -> new PublishedCredit(row.getLong("id"), row.getString("plan_version"),
+                        row.getBigDecimal("credits"))).optional();
+    }
+
     long insert(long majorId, DraftRequest request) {
         Source source = request.source();
         long planId = insertWithKey(jdbc.sql("""
