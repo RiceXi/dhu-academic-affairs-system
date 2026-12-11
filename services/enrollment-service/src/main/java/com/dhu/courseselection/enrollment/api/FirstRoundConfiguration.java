@@ -62,6 +62,9 @@ class FirstRoundConfiguration {
         List<String> routes = new ArrayList<>();
         if (firstRound) {
             routes.add(FirstRoundSubmissionController.PATH);
+            routes.add(FirstRoundSubmissionController.PATH + "/**");
+            routes.add("/api/v1/enrollment/first-rounds/**");
+            routes.add("/api/v1/admin/enrollment/first-rounds/**");
         }
         if (realtime) {
             routes.addAll(List.of("/api/v1/enrollment/registrations", "/api/v1/enrollment/withdrawals",
@@ -89,7 +92,10 @@ class FirstRoundConfiguration {
         return http.securityMatcher(routes.toArray(String[]::new))
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.requestMatchers("/api/v1/admin/enrollment/classes/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/enrollment/first-rounds/**")
+                        .access(allOf(hasAuthority("ROLE_ADMIN"), hasAuthority("enrollment:write")))
+                        .requestMatchers("/api/v1/admin/enrollment/first-rounds/**", "/api/v1/admin/enrollment/classes/**")
                         .access(allOf(hasAuthority("ROLE_ADMIN"), hasAuthority("enrollment:read")))
                         .requestMatchers(HttpMethod.GET, "/api/v1/enrollment/**")
                         .access(allOf(hasAuthority("ROLE_STUDENT"), hasAuthority("enrollment:read")))

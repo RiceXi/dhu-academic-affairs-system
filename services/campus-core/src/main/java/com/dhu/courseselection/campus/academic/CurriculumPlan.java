@@ -92,6 +92,9 @@ final class CurriculumPlan {
     record PublishedPlan(Version version, List<PublishedCourse> courses) {
     }
 
+    record PublishedCredit(long planId, String planVersion, BigDecimal credits) {
+    }
+
     record PublishedCourse(String courseCode, String courseName, BigDecimal credits, String suggestedTerm,
                            String category, String courseNature, Hours hours) {
     }

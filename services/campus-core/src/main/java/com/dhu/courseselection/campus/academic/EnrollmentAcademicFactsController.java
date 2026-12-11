@@ -24,8 +24,8 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestController
-@RequestMapping("/api/v1/admin/academic/enrollment")
-@PreAuthorize("hasRole('ADMIN') and hasAuthority('academic:read')")
+@RequestMapping({"/api/v1/admin/academic/enrollment", "/api/v1/internal/academic/enrollment"})
+@PreAuthorize("(hasRole('ADMIN') and hasAuthority('academic:read')) or hasAuthority('first-round:facts:read')")
 @SecurityRequirement(name = "bearerAuth")
 class EnrollmentAcademicFactsController {
     private final EnrollmentAcademicFacts facts;
@@ -42,7 +42,7 @@ class EnrollmentAcademicFactsController {
     }
 
     @GetMapping("/terms/{termId}/teaching-classes/{teachingClassId}")
-    @Operation(summary = "读取选课规则所用的教学班、面向专业、先修关系、学生档案和已发布时段")
+    @Operation(summary = "读取教学班、学生档案、先修版本、培养方案学分和已发布周次节次")
     public ApiResponse<EnrollmentAcademicFacts.ClassFacts> teachingClass(
             @PathVariable @Positive long termId,
             @PathVariable @Positive long teachingClassId,

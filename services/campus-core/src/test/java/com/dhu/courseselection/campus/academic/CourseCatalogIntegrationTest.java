@@ -85,4 +85,66 @@ class CourseCatalogIntegrationTest {
                         .with(jwt().authorities(new SimpleGrantedAuthority("academic:read"))))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void listsSavedBatchesAndPreviewsDiffsWithoutSavingOrRemovingRecords() throws Exception {
+        jdbc.sql("""
+                INSERT INTO academic_term (code, name, starts_on, ends_on)
+                VALUES ('CATALOG-CONSOLE', '演示学期', '2026-09-01', '2027-01-01')
+                """).update();
+        String request = REQUEST.replace("CATALOG-TEST", "CATALOG-CONSOLE");
+        byte[] created = mvc.perform(post(API).contentType(MediaType.APPLICATION_JSON).content(request)
+                        .with(jwt().authorities(WRITE))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsByteArray();
+        long batch = json.readTree(created).at("/data/batchId").asLong();
+
+        String changes = request.replace("目录名称", "更新名称").replace("001002", "001003");
+        mvc.perform(post(API + "/preview").param("baseBatchId", Long.toString(batch))
+                        .contentType(MediaType.APPLICATION_JSON).content(changes).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.added[0].courseCode").value("001003"))
+                .andExpect(jsonPath("$.data.modified[0].before.courseName").value("目录名称"))
+                .andExpect(jsonPath("$.data.modified[0].after.courseName").value("更新名称"))
+                .andExpect(jsonPath("$.data.missing[0].courseCode").value("001002"))
+                .andExpect(jsonPath("$.data.reviewItems").isEmpty());
+        mvc.perform(post(API + "/preview").param("baseBatchId", Long.toString(batch))
+                        .contentType(MediaType.APPLICATION_JSON).content(request.replace("\"row\":2", "\"row\":9"))
+                        .with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unchanged").value(2));
+
+        mvc.perform(post(API + "/" + batch + "/rollback").with(jwt().authorities(WRITE)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CATALOG_ROLLBACK_UNSUPPORTED"));
+        mvc.perform(get(API).param("termCode", "catalog-console").param("size", "1").with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].batchId").value(batch))
+                .andExpect(jsonPath("$.data.items[0].rollbackSupported").value(false));
+        mvc.perform(get(API + "/" + batch).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.courses.total").value(2));
+    }
+
+    @Test
+    void returnsStructuredPreviewErrorsAndRejectsUnsupportedRequests() throws Exception {
+        jdbc.sql("""
+                INSERT INTO academic_term (code, name, starts_on, ends_on)
+                VALUES ('CATALOG-PREVIEW', '演示学期', '2026-09-01', '2027-01-01')
+                """).update();
+        String request = REQUEST.replace("CATALOG-TEST", "CATALOG-PREVIEW");
+        mvc.perform(post(API + "/preview").contentType(MediaType.APPLICATION_JSON)
+                        .content(request.replace("001001", "001002")).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.reviewItems[0].field").value("courses[1].courseCode"))
+                .andExpect(jsonPath("$.data.reviewItems[0].reason").value("DUPLICATE_COURSE_CODE"))
+                .andExpect(jsonPath("$.data.added").isEmpty());
+        mvc.perform(post(API + "/preview").contentType(MediaType.APPLICATION_JSON)
+                        .content(request.replace("目录名称", "")).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewItems[0].field").value("courses[0].courseName"))
+                .andExpect(jsonPath("$.data.reviewItems[0].reason").value("INVALID_FIELD"));
+        mvc.perform(post(API + "/preview").contentType(MediaType.TEXT_PLAIN).content("example")
+                        .with(jwt().authorities(WRITE)))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("COMMON_415"));
+        mvc.perform(get(API).param("termCode", "CATALOG-PREVIEW").param("size", "101").with(jwt().authorities(WRITE)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON_400"));
+        mvc.perform(get(API).param("termCode", "CATALOG-PREVIEW")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("academic:read"))))
+                .andExpect(status().isForbidden());
+    }
 }

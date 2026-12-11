@@ -15,16 +15,24 @@
 
 ## 教务侧读取接口
 
-两个接口位于 campus-core，要求 `ROLE_ADMIN` 和 `academic:read`。账号解析使用选课服务验签后的 `sub`。教学班和学生 ID 使用教务系统的内部数字标识。
+教务人员的两个查询接口位于 campus-core，要求 `ROLE_ADMIN` 和 `academic:read`。选课服务使用相同响应结构的 `/api/v1/internal/academic/enrollment/` 前缀，并凭独立服务凭据访问。账号解析使用选课服务验签后的 `sub`。教学班和学生 ID 使用教务系统的内部数字标识。
 
 - `GET /api/v1/admin/academic/enrollment/student-binding?username=<sub>` 返回 `data.studentId`。账号未启用、角色非学生或课表身份未绑定时返回 HTTP 404。
 - `GET /api/v1/admin/academic/enrollment/terms/{termId}/teaching-classes/{teachingClassId}?studentId=<id>` 返回教学班所属学期、课程、开课学院、任务状态、容量、专业优先说明和面向专业代码。传入 `studentId` 时另返教务档案启用状态、专业和入学年级。请求的学期内找不到教学班时返回 HTTP 404。指定学生档案缺失或教务数据库暂不可用时返回 HTTP 503。
 
-`publishedSchedule` 包含该学期最新发布版本中的教学班时段，字段为 `revision` 和 `slots`。每个时段提供 `date`、`startsAt` 和 `endsAt`。该版本没有可用时段时返回空值。
+`publishedSchedule` 包含该学期最新发布版本中的教学班时段，字段为 `revision` 和 `slots`。每个时段提供 `date`、`startsAt`、`endsAt`、`week`、`firstPeriod` 和 `lastPeriod`。周次和节次从 1 开始，末节包含在占用区间内。该版本没有可用时段时返回空值。
 
 `prerequisites` 包含课程编号 `courseCode`、配置版本 `version` 和直接先修课编号列表 `prerequisiteCourseCodes`，无需传入学生 ID。未配置时版本为 `0`，列表为空。已清空的配置保留更新后的版本。选课服务准备轮次时应将版本和列表一起存入冻结快照。混合部署时，如果旧教务实例缺少整个 `prerequisites` 字段，按规则数据暂不可用处理。
 
-选课服务根据冻结规则版本解释面向专业列表和优先说明。注册状态、先修、学分、冲突和已有选课由 B 的资格适配器结合对应数据判断。查询结果可用于准备规则快照。数据不足时按 `UNAVAILABLE` 处理。
+`curriculumCredit` 在指定学生时提供其年级和专业对应的已发布培养方案中该课程的学分，返回 `planId`、`planVersion` 和十进制 `credits`。未传学生、没有已发布方案、或该课程不在适用方案中时为空。草稿学分、毕业总学分和学期学分上限有各自的含义。
+
+### B 的冻结输入
+
+- 用 `roundId`、`termId`、`ruleVersion` 标识快照，并记录构建时间和输入来源版本。后续提交和抽签读取已冻结值；教务接口随发布或编辑更新，适合构建快照。
+- 教务事实保留教学班 ID、课程代码、容量、先修编号与版本、学生档案的启用状态及年级和专业、面向专业代码、详细课表和发布版本。轮次规则解释面向专业约束。优先说明原文供复核。
+- 课程学分优先使用 `curriculumCredit`，课程不在适用方案时需有教务审核的该轮次学分来源。采用十进制比较。应同时冻结同学期已有确认课程和当前学分、该轮次上限、学生注册资格及已修课程列表和来源版本。目前教务读取接口提供档案启用标志。已修课程和注册资格仍需获准的权威来源，学分上限由轮次规则提供。
+- 时间冲突使用已发布的实际授课日期，包括调课和单双周。两段在同一天且 `left.startsAt < right.endsAt && right.startsAt < left.endsAt` 时冲突。边界相接允许。跨多次读取构建同一快照时，要核对同一学期课表版本一致。需要检查的事实为空或未取得时，适配器返回 `UNAVAILABLE`。权威来源明确提供的空已修列表才代表无已修记录。
+- [合成资格快照和测试用例](../data/fixtures/first-round-academic-snapshot.json) 可用于 B 的适配器联调。它提供了通过、缺少先修、超学分、时间冲突和来源缺失这五种输入。
 
 ## 学生端本地 HTTP 联调
 
@@ -62,6 +70,8 @@
 
 提交在锁定轮次行后重查原回执、窗口和规则版本。并发重复提交共用原回执，截止之后也可重放。任务默认每 5 秒扫描到期轮次（可通过 `enrollment.first-round.freeze-interval-ms` 调整），重复扫描保留首次冻结时间。新志愿在截止时即停止受理，无需等扫描。重启后继续处理已到期轮次。提交与冻结共用轮次行锁，多实例需保持时钟同步。
 
-本阶段冻结的是志愿候选集合和对应规则版本。下游按轮次读取 `fr_round.frozen_ms` 判定是否已冻结，再读 `fr_frozen_candidate` 获取学生与教学班业务键，空集合也可冻结。回执时间仅作审计。后续抽签还需固定资格与教学班容量输入，并实现录取、暂存及发布。
+冻结任务固定候选业务键及规则版本，空轮次同样可以冻结。抽签服务锁定 `fr_round`，读取冻结视图 `fr_frozen_candidate` 以及同版本的资格和容量快照，用持久化种子生成可复算的录取批次。回执时间仅用于审计。教务可预览暂存结果，发布成功后学生即可查询本人的决定。操作步骤、输入摘要和第二轮交接见[录取与发布说明](first-round-allocation.md)，请求及响应见[批次 OpenAPI](first-round-batches.yaml)。
 
-正式启动默认关闭志愿提交。启用 `enrollment.first-round.enabled=true` 前，配置上述正式存储，并接入 `StudentIdentityLookup`（已验签的主体到学生 ID）及 `AcademicEligibility` 两个教务适配器。资格接口需区分教学班确实不存在和来源暂不可用。数据源暂不可用时，适配器应按契约返回可重试错误。测试数据实现位于 src/test，正式构建只打包 src/main。
+正式启用 `enrollment.first-round.enabled=true` 前，在 campus-core 和 enrollment-service 的部署环境注入同一份随机生成的专用凭据 `ENROLLMENT_FIRSTROUND_ACADEMICTOKEN`（Spring 属性 `enrollment.first-round.academic-token`）。选课服务配置 `enrollment.first-round.academic-base-url` 为教务服务 HTTPS 源站，本机联调可使用回环 HTTP。生产环境应限制内部路由的网络访问并协调两服务轮换凭据。此凭据只授权内部学生绑定与教学班事实两个 GET 接口。学生 JWT 只在选课入口验签。
+
+轮次开放前，按[冻结资格快照操作说明](first-round-academic.md)准备并导入经核准的资料。缺少可靠来源时返回 503；确认无学生绑定返回 403；已知不满足规则返回 422。对账使用来源版本和摘要。
