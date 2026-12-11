@@ -12,6 +12,8 @@ public enum ErrorCode {
     IDENTITY_LAST_ADMIN("IDENTITY_LAST_ADMIN", "必须保留至少一个启用的管理员", 409),
     NOT_FOUND("COMMON_404", "请求的资源不存在", 404),
     CONFLICT("COMMON_409", "请求与当前资源状态冲突", 409),
+    CATALOG_ROLLBACK_UNSUPPORTED("CATALOG_ROLLBACK_UNSUPPORTED", "课程目录批次暂不支持回滚，请通过更正批次处理", 409),
+    UNSUPPORTED_MEDIA_TYPE("COMMON_415", "请求内容类型不受支持", 415),
     ENROLLMENT_FULL("ENROLLMENT_FULL", "教学班名额已满", 409),
     ENROLLMENT_ROUND_CLOSED("ENROLLMENT_ROUND_CLOSED", "当前轮次未开放或已截止", 409),
     ENROLLMENT_CONFLICT("ENROLLMENT_CONFLICT", "请求与当前选课状态或已有幂等请求冲突", 409),
