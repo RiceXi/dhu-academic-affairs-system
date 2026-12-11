@@ -1,0 +1,77 @@
+{
+  "roundId": 101,
+  "termId": 93001,
+  "ruleVersion": 5,
+  "capturedAt": "2026-12-10T02:00:00Z",
+  "catalogVersion": "DEMO-CATALOG-1",
+  "registrationVersion": "DEMO-REGISTRATION-1",
+  "transcriptVersion": "DEMO-TRANSCRIPT-1",
+  "enrollmentVersion": "DEMO-CONFIRMED-1",
+  "policyVersion": "DEMO-POLICY-1",
+  "operatorRef": "DEMO-REVIEW-1",
+  "scheduleRevision": 2,
+  "acceptedTaskStatuses": [
+    "DRAFT"
+  ],
+  "classes": {
+    "205": {
+      "courseCode": "000031",
+      "termActive": true,
+      "taskStatus": "DRAFT",
+      "capacity": 30,
+      "occupiedSeats": 2,
+      "targetMajorCodes": [
+        "FACTS-MAJOR"
+      ],
+      "majorPriority": null,
+      "restrictToTargetMajors": true,
+      "prerequisiteVersion": 1,
+      "prerequisiteCourses": [
+        "FACTS-PREQ"
+      ],
+      "slots": [
+        {
+          "date": "2026-09-08",
+          "startsAt": "10:00:00",
+          "endsAt": "11:30:00"
+        }
+      ],
+      "allowedGradeYears": [
+        2026
+      ]
+    }
+  },
+  "students": {
+    "93001": {
+      "active": true,
+      "registered": true,
+      "gradeYear": 2026,
+      "majorCode": "FACTS-MAJOR",
+      "completedCourses": [
+        "FACTS-PREQ"
+      ],
+      "confirmedCourses": [
+        "DEMO-OTHER"
+      ],
+      "confirmedSlots": [
+        {
+          "date": "2026-09-08",
+          "startsAt": "08:30:00",
+          "endsAt": "10:00:00"
+        }
+      ],
+      "currentCredits": 17.5,
+      "creditLimit": 20
+    }
+  },
+  "rules": {
+    "93001/205": {
+      "priorityTier": 0,
+      "allowRetake": false,
+      "courseCredits": 2.5,
+      "planId": 93001,
+      "creditSourceVersion": "FACTS-V1"
+    }
+  },
+  "catalogComplete": true
+}

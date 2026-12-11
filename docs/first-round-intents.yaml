@@ -5,7 +5,7 @@ info:
   description: |
     成员 D 可将本文件导入支持 OpenAPI 3.1 的工具，在学生端适配层使用合成示例开发。
     HTTP 适配器支持 campus-core 签发的学生 JWT。学生端可用测试类路径的合成数据服务联调。
-    正式接入需要学生身份映射、轮次、教务资格与持久化适配器。启动说明见同目录 first-round-intent-contract.md。
+    正式学生身份使用独立的只读服务凭据查询。轮次、冻结的资格与志愿存储位于选课服务专用数据库。配置见 first-round-intent-contract.md。
     所有示例均为合成数据。实际服务地址由环境配置决定。
 externalDocs:
   description: T13 轮次与志愿任务

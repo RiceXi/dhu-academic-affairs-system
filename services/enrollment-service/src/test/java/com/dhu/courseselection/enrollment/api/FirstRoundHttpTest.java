@@ -127,7 +127,7 @@ class FirstRoundHttpTest {
                 .andExpect(jsonPath("$.traceId").value("demo-trace")).andExpect(jsonPath("$.data").isEmpty());
     }
 
-    private String token(String key, String issuer, List<String> grants, long ttl) throws Exception {
+    static String token(String key, String issuer, List<String> grants, long ttl) throws Exception {
         var claims = new JWTClaimsSet.Builder().issuer(issuer).subject("demo-user")
                 .expirationTime(Date.from(Instant.now().plusSeconds(ttl))).claim("authorities", grants).build();
         var signed = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
