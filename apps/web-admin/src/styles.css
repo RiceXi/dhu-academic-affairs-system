@@ -166,3 +166,15 @@ h2 {
     flex-direction: column;
   }
 }
+
+.admin-workflow { margin-top: 1.25rem; overflow-wrap: anywhere; min-width: 0; }
+.admin-workflow li { margin-block: .5rem; }
+.admin-fields { display: grid; gap: .8rem; margin: 1rem 0; max-width: 52rem; }
+.admin-fields label { display: grid; gap: .3rem; min-width: 0; }
+.admin-fields input:not([type="checkbox"]), .admin-fields textarea {
+  width: 100%; min-width: 0; padding: .5rem; font: inherit;
+}
+.admin-fields fieldset { min-width: 0; }
+.admin-fields fieldset label { display: block; }
+.admin-workflow pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; }
+.admin-workflow button { min-height: 36px; }

@@ -94,6 +94,16 @@ class SchedulingIntegrationTest {
         admin(post(ADMIN + "/publish"), revision(sample, 1)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reused").value(true));
         admin(post(ADMIN + "/publish"), revision(sample, 1).put("revision", 1.5)).andExpect(status().isBadRequest());
+        String publishedWeek = ADMIN + "/" + sample.term() + "/published-week";
+        mvc.perform(get(publishedWeek).param("week", "1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("enrollment:read"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(publishedWeek).param("week", "1").param("size", "1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("academic:write"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1))
+                .andExpect(jsonPath("$.data.lessons.total").value(2))
+                .andExpect(jsonPath("$.data.lessons.items.length()").value(1))
+                .andExpect(jsonPath("$.data.lessons.items[0].roomCode").value("ROOM-A"));
         JsonNode teacher = data(me(sample, "-teacher", 1).andExpect(status().isOk()));
         JsonNode student = data(me(sample, "-student", 1).andExpect(status().isOk()));
         assertThat(teacher).isEqualTo(student);

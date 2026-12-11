@@ -112,6 +112,8 @@
 
 `dayOfWeek` 从周一 `1` 到周日 `7`。`weekPattern` 支持 `ALL`、`ODD`、`EVEN`。可选字段 `unavailable` 用于教师或教室的不可用时间，`campusTransferMinutes` 用于跨校区通勤约束。实际发布前应覆盖该学期已登记的全部教学班。[排课规则](../scheduling.md)
 
+教务端用 `GET /api/v1/admin/schedule/{termCode}/published-week?week=1&page=1&size=20` 查询已发布的安排，可选 `courseCode` 精确筛选。返回学期、周次、已发布版本和 `lessons` 分页，草稿修改不会改变此查询。缺少 `academic:write` 返回 HTTP 403，未发布返回 HTTP 404。
+
 ## 学生和教师周课表
 
 - 管理端用 `PUT /api/v1/admin/schedule/accounts/{username}` 绑定项目账号，提交 `{ "kind": "STUDENT", "code": "DEMO-S01" }` 或 `{ "kind": "TEACHER", "code": "DEMO-T01" }`。

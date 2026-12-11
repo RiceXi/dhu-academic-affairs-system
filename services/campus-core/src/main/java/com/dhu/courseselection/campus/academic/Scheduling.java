@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.dhu.courseselection.campus.academic.TeachingTask.WholeNumber;
+import com.dhu.courseselection.common.api.PageResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -135,6 +136,8 @@ final class Scheduling {
 
     record PublishResult(Publication publication, boolean reused, Check check) {
     }
+
+    record PublishedWeek(String termCode, long revision, int week, PageResponse<Lesson> lessons) {}
 
     record Timetable(String termCode, long revision, int week, List<Lesson> lessons) {
     }

@@ -113,6 +113,18 @@ class SchedulingService {
         return new Timetable(term.code(), publication.revision(), week, lessons);
     }
 
+    @Transactional(readOnly = true)
+    public PublishedWeek publishedWeek(String termCode, int week, String courseCode, int page, int size) {
+        if (week < 1 || week > 53 || page < 1 || size < 1 || size > 100 || courseCode.length() > 64) {
+            throw invalid("周次、课程编号或分页参数不正确");
+        }
+        var term = term(termCode, false);
+        var publication = store.latest(term.id())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "学期课表尚未发布"));
+        return new PublishedWeek(term.code(), publication.revision(), week,
+                store.publishedWeek(publication.id(), week, courseCode.trim(), page, size));
+    }
+
     private DraftView view(Term term, StoredDraft draft) {
         return new DraftView(term.code(), draft.revision(), store.latest(term.id()).map(Publication::revision).orElse(null),
                 draft.plan());
