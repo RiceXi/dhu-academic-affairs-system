@@ -9,6 +9,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.boot.autoconfigure.kafka.DefaultKafkaProducerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,6 +57,13 @@ class DeliveryConfiguration {
     }
 
     @Bean
+    DefaultKafkaConsumerFactoryCustomizer realtimeConsumerOffsets() {
+        return factory -> factory.updateConfigs(Map.of(
+                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false,
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"));
+    }
+
+    @Bean
     ConcurrentKafkaListenerContainerFactory<Object,Object> realtimeConsumer(
             ConsumerFactory<Object,Object> consumers, KafkaTemplate<Object,Object> producer,
             @Value("${enrollment.realtime.topic:enrollment.realtime.v1}") String topic) {
@@ -85,8 +93,6 @@ class DeliveryConfiguration {
     private ConcurrentKafkaListenerContainerFactory<Object,Object> listenerFactory(ConsumerFactory<Object,Object> consumers) {
         var factory = new ConcurrentKafkaListenerContainerFactory<Object,Object>();
         factory.setConsumerFactory(consumers);
-        factory.getContainerProperties().getKafkaConsumerProperties().setProperty(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG,"false");
-        factory.getContainerProperties().getKafkaConsumerProperties().setProperty(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,"earliest");
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
         return factory;
     }
