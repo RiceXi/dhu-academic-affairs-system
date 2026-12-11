@@ -73,6 +73,17 @@ k6 在持续选课期间报告 Windows connectex 套接字地址耗尽。服务�
 
 四个探针均通过逐班和事件集合对账。5k 阶两场的积压都到达 10,000。10k 阶发压端只发起 67.23% / 71.92% 的计划请求，缓冲队列可短暂吸收的请求量远高于数据库的确认速率。此次未执行 5k、10k 的 180 秒档或 3k × 600 秒后续稳定期。缺少独立负载机与多节点资源，不能外推正式容量。若 10k 请求/秒中需持久化的比例为 f，稳态需要至少 10,000 × f 个独立提交/秒；以 f=1 计算，约为本机六线程短测 531/s 的 19 倍。数据库共享瓶颈、热点分布、磁盘和连接数决定实际扩容效果。
 
+### 2026-12-11 单机小负载复核
+
+以 `535d02c` 为基线，应用 `280c64b` 中的零学分 Redis 回写和 Kafka 冷启动位点修复后，使用一个 enrollment-service 实例、WSL Redis 7.0.15、单节点 Kafka 4.4.0（1 分区、1 消费线程）、MySQL 8.0.46 和 k6 2.4.0 实测。各场 20 名学生、40 个班、3 RPS 持续 4 秒、每个符合条件的非重试 202 都轮询。选课初始有 20 条有效记录，退课初始有 12 条。两场分别通过 40 班逐班对账，Redis 与 MySQL 事件 ID 集合一致，排空后无待确认事件。
+
+| 轮次 | 实际 POST | 业务结果 | 唯一落库 | 结束时有效选课 | 受理 P95 / P99（ms） | 3 秒内可见 / 抽样 |
+|---|---:|---|---:|---:|---:|---:|
+| 选课 751 | 12 | 10 个 202，2 个满额 | 10 | 30 | 267.42 / 387.06 | 10 / 10 |
+| 退课 752 | 12 | 11 个 202（含 1 个重放），1 个预置非法目标 404 | 10 | 2 | 15.70 / 15.85 | 10 / 10 |
+
+两场意外错误均为 0。复现参数为 `--rate 3 --seconds 4 --students 20 --classes 40 --baseline 1 --sample-every 1 --start-vus 4 --max-vus 10`，另传本次隔离实例的连接参数。每场仅有 10 至 11 个受理响应，分位数受单次请求波动影响。本轮验证了真实受理、消费、释放和对账；正式的双实例、独立施压机及两场 10,000 RPS 持续负载仍待验证。
+
 ## 环境与版本
 
 | 项目 | 本次配置 |
@@ -97,7 +108,7 @@ k6 在持续选课期间报告 Windows connectex 套接字地址耗尽。服务�
 
 ## 复现
 
-要求 Python 3.12+、k6、一个只服务本次合成实验的 Redis DB 0、MySQL 数据库 t21_perf，以及已创建的 Kafka 主主题及同分区数 DLT。三个中间件均使用回环连接；HTTP 端口 18081，Redis 16379，MySQL 19306，Kafka 19092。服务启用 enrollment.realtime.enabled，配置 enrollment.realtime.jdbc-url、用户名 t21、密码、spring.data.redis.port 与 spring.kafka.bootstrap-servers。JWT_ISSUER 为 t21-local，把专用临时文件中的随机值仅注入本次服务的 JWT_SECRET。文件 UTF-8 无 BOM；不得复用真实校园密钥。
+要求 Python 3.12+、k6、只服务本次合成实验的 Redis 实例、MySQL 数据库 t21_perf，以及已创建的 Kafka 主主题及同分区数 DLT。单机示例使用回环地址，HTTP 端口 18081、Redis 16379（DB 0）、MySQL 19306、Kafka 19092。服务启用 enrollment.realtime.enabled，配置 enrollment.realtime.jdbc-url、用户名 t21、密码、spring.data.redis.port 与 spring.kafka.bootstrap-servers。JWT_ISSUER 为 t21-local，把专用临时文件中的随机值仅注入本次服务的 JWT_SECRET。文件 UTF-8 无 BOM；不得复用真实校园密钥。
 
 以下示例从仓库根目录运行。替换输出目录和专用密钥文件路径。每一阶传新的轮次号，按同样方式分别对 registration 和 withdrawal 执行，先等对账完成，再开始下一阶。
 
@@ -106,6 +117,14 @@ python -m pip install -r perf/requirements.txt
 python perf/run.py registration --run 701 --rate 1000 --seconds 180 --out ../local-results --key-file ../local-t21.key
 python perf/run.py withdrawal   --run 702 --rate 1000 --seconds 180 --out ../local-results --key-file ../local-t21.key
 ```
+
+取得独立施压机后，在该机运行相同脚本，将以下参数替换为隔离实验网络中的实际地址。两个应用实例共用同一套 Redis、MySQL 和 Kafka，由网关分发请求。造数、积压采样和对账都连接所指定的实验实例。以下示例只投放 5 次写请求，用于先检查连通性和对账。
+
+```powershell
+python perf/run.py registration --run 703 --rate 1 --seconds 5 --students 20 --classes 40 --baseline 1 --sample-every 1 --base-url https://gateway.example.test --redis-host redis.example.test --redis-port 6379 --mysql-host mysql.example.test --mysql-port 3306 --out ../local-results --key-file ../local-t21.key
+```
+
+`--base-url` 填写 HTTP(S) 协议、主机和可选端口，脚本会拼接 API 路径。保留原有 `--http-port` 可以复现单机轮次。实验 Redis 启用密码时，通过环境变量 `T21_REDIS_PASSWORD` 提供。分机部署时，`resources.json` 的 `host_cpu_percent` 和 `host_available_bytes` 只记录施压机资源；应用及中间件的主机资源、JVM、Kafka lag 和 MySQL 指标需从各实例另行采集。
 
 | 独立阶梯 | 参数 | 每场计划 POST 数 |
 |---|---|---:|
