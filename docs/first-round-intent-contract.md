@@ -15,7 +15,7 @@
 
 ## 教务侧读取接口
 
-两个接口位于 campus-core，要求 `ROLE_ADMIN` 和 `academic:read`。账号解析使用选课服务验签后的 `sub`。教学班和学生 ID 使用教务系统的内部数字标识。
+教务人员的两个查询接口位于 campus-core，要求 `ROLE_ADMIN` 和 `academic:read`。选课服务使用相同响应结构的 `/api/v1/internal/academic/enrollment/` 前缀，并凭独立服务凭据访问。账号解析使用选课服务验签后的 `sub`。教学班和学生 ID 使用教务系统的内部数字标识。
 
 - `GET /api/v1/admin/academic/enrollment/student-binding?username=<sub>` 返回 `data.studentId`。账号未启用、角色非学生或课表身份未绑定时返回 HTTP 404。
 - `GET /api/v1/admin/academic/enrollment/terms/{termId}/teaching-classes/{teachingClassId}?studentId=<id>` 返回教学班所属学期、课程、开课学院、任务状态、容量、专业优先说明和面向专业代码。传入 `studentId` 时另返教务档案启用状态、专业和入学年级。请求的学期内找不到教学班时返回 HTTP 404。指定学生档案缺失或教务数据库暂不可用时返回 HTTP 503。
@@ -72,4 +72,6 @@
 
 本阶段冻结的是志愿候选集合和对应规则版本。下游按轮次读取 `fr_round.frozen_ms` 判定是否已冻结，再读 `fr_frozen_candidate` 获取学生与教学班业务键，空集合也可冻结。回执时间仅作审计。后续抽签还需固定资格与教学班容量输入，并实现录取、暂存及发布。
 
-正式启动默认关闭志愿提交。启用 `enrollment.first-round.enabled=true` 前，配置上述正式存储，并接入 `StudentIdentityLookup`（已验签的主体到学生 ID）及 `AcademicEligibility` 两个教务适配器。资格接口需区分教学班确实不存在和来源暂不可用。数据源暂不可用时，适配器应按契约返回可重试错误。测试数据实现位于 src/test，正式构建只打包 src/main。
+正式启用 `enrollment.first-round.enabled=true` 前，在 campus-core 和 enrollment-service 的部署环境注入同一份随机生成的专用凭据 `ENROLLMENT_FIRSTROUND_ACADEMICTOKEN`（Spring 属性 `enrollment.first-round.academic-token`）。选课服务配置 `enrollment.first-round.academic-base-url` 为教务服务 HTTPS 源站，本机联调可使用回环 HTTP。生产环境应限制内部路由的网络访问并协调两服务轮换凭据。此凭据只授权内部学生绑定与教学班事实两个 GET 接口。学生 JWT 只在选课入口验签。
+
+轮次开放前，按[冻结资格快照操作说明](first-round-academic.md)准备并导入经核准的资料。缺少可靠来源时返回 503；确认无学生绑定返回 403；已知不满足规则返回 422。对账使用来源版本和摘要。
