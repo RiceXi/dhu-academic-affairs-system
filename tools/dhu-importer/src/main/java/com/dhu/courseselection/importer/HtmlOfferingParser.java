@@ -21,7 +21,9 @@ import static com.dhu.courseselection.importer.CurriculumRows.courseCode;
 
 final class HtmlOfferingParser {
     private static final Pattern COUNTS = Pattern.compile("([0-9]{1,9}) */ *([0-9]{1,9}) */ *([0-9]{1,9})");
-    private static final Pattern WEEKS = Pattern.compile("([0-9]{1,2})(?:[-–]([0-9]{1,2}))?周(?:\\((单|双)周?\\))?");
+    private static final Pattern WEEKS = Pattern.compile(
+            "([0-9]{1,2})(?:[-–]([0-9]{1,2}))?(?:周(?:\\((?<parenthesizedParity>[单双])周?\\))?|(?<directParity>[单双])周)"
+    );
     private static final Pattern PERIODS = Pattern.compile("[0-9]{1,2}(?:\\.[0-9]{1,2})*节?");
     private static final Pattern TIME = Pattern.compile(
             "((?:周|星期)[一二三四五六日天])(?:[. ]+)([0-9]{1,2}(?:\\.[0-9]{1,2})*节?)"
@@ -303,7 +305,9 @@ final class HtmlOfferingParser {
         int first = Integer.parseInt(matcher.group(1));
         int last = matcher.group(2) == null ? first : Integer.parseInt(matcher.group(2));
         if (first < 1 || last < first || last > 53) return null;
-        String pattern = switch (matcher.group(3)) {
+        String parenthesizedParity = matcher.group("parenthesizedParity");
+        String parity = parenthesizedParity == null ? matcher.group("directParity") : parenthesizedParity;
+        String pattern = switch (parity) {
             case null -> "ALL";
             case "单" -> "ODD";
             default -> "EVEN";

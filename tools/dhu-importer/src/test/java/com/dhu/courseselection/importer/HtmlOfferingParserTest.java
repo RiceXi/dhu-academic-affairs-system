@@ -3,6 +3,9 @@ package com.dhu.courseselection.importer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +64,29 @@ class HtmlOfferingParserTest {
         String additional = SECTION.replace("<th>上课地点</th>", "<th>上课地点</th><th>上课时间2</th>")
                 .replace("<td>测试101</td>", "<td>测试101</td><td>周五.2节</td>");
         assertEquals(List.of("additionalMeeting"), parse(additional).reviewItems().getFirst().fields());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2-16双周, 2, 16, EVEN",
+            "1-15单周, 1, 15, ODD",
+            "2-16周(双), 2, 16, EVEN",
+            "1-16周(单周), 1, 16, ODD",
+            "2双周, 2, 2, EVEN"
+    })
+    void acceptsOfficialAndParenthesizedWeekParity(String notation, int first, int last, String pattern)
+            throws Exception {
+        var result = parse(SECTION.replace("1-16周", notation));
+        assertTrue(result.reviewItems().isEmpty());
+        assertEquals(new HtmlOfferingParser.Weeks(first, last, pattern), result.classes().getFirst().weeks());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"3双周", "2单周", "16-2双周", "2-16双周(单)"})
+    void flagsInvalidWeekParity(String notation) throws Exception {
+        var result = parse(SECTION.replace("1-16周", notation));
+        assertTrue(result.classes().isEmpty());
+        assertEquals(List.of("weeks"), result.reviewItems().getFirst().fields());
     }
 
     @Test
