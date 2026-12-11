@@ -22,10 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 @Service
 class CourseCatalogService {
@@ -43,11 +46,12 @@ class CourseCatalogService {
 
     @Transactional
     public ImportResult save(ImportRequest request, String actor) {
-        String term = request.termCode().toUpperCase(Locale.ROOT);
-        var source = AcademicImportSource.normalize(request.source(), (field, reason) -> {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, field + " " + reason);
-        });
-        var courses = normalize(request.courses());
+        String term = termCode(request.termCode());
+        Consumer<Review> fail = review -> {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, review.field() + " " + review.reason());
+        };
+        var source = normalizeSource(request.source(), fail);
+        var courses = normalize(request.courses(), fail);
         String fingerprint = fingerprint(source, courses);
         long termId = jdbc.sql("SELECT id FROM academic_term WHERE code = :term FOR UPDATE")
                 .param("term", term).query(Long.class).optional()
@@ -92,11 +96,76 @@ class CourseCatalogService {
     }
 
     @Transactional(readOnly = true)
-    public Detail get(long id, int page, int size) {
-        if (page < 1 || size < 1 || size > 100) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "页码必须大于 0，每页支持 1 到 100 条");
+    public PageResponse<BatchSummary> list(String termCode, int page, int size) {
+        validatePage(page, size);
+        String term = termCode(termCode);
+        long termId = findTerm(term);
+        long total = jdbc.sql("SELECT COUNT(*) FROM course_catalog_batch WHERE term_id = :term")
+                .param("term", termId).query(Long.class).single();
+        var items = jdbc.sql("""
+                SELECT id, source_id, course_count, created_at FROM course_catalog_batch
+                WHERE term_id = :term ORDER BY id DESC LIMIT :size OFFSET :offset
+                """).param("term", termId).param("size", size).param("offset", (long) (page - 1) * size)
+                .query((row, index) -> new BatchSummary(row.getLong("id"), term, row.getString("source_id"),
+                        row.getInt("course_count"), row.getTimestamp("created_at").toInstant(), false)).list();
+        return new PageResponse<>(items, total, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public Preview preview(ImportRequest request, Long baseBatchId) {
+        String term = termCode(request.termCode());
+        findTerm(term);
+        var reviews = new ArrayList<Review>();
+        normalizeSource(request.source(), reviews::add);
+        var courses = normalize(request.courses(), reviews::add);
+
+        var remaining = new TreeMap<String, Course>();
+        if (baseBatchId != null) {
+            var base = metadata(baseBatchId);
+            if (!term.equals(base.termCode())) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "对比批次必须属于同一学期");
+            }
+            if (reviews.isEmpty()) {
+                readCourses(baseBatchId, 1, base.courseCount()).forEach(course -> remaining.put(course.courseCode(), course));
+            }
         }
-        var metadata = jdbc.sql("""
+        if (!reviews.isEmpty()) return Preview.invalid(baseBatchId, reviews);
+
+        var added = new ArrayList<Course>();
+        var modified = new ArrayList<Change>();
+        int unchanged = 0;
+        for (Course course : courses) {
+            var previous = remaining.remove(course.courseCode());
+            if (previous == null) {
+                added.add(course);
+            } else if (previous.courseName().equals(course.courseName())
+                    && previous.credits().compareTo(course.credits()) == 0
+                    && previous.department().equals(course.department())) {
+                unchanged++;
+            } else {
+                modified.add(new Change(previous, course));
+            }
+        }
+        return new Preview(baseBatchId, added, modified, List.copyOf(remaining.values()), unchanged, List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public Detail get(long id, int page, int size) {
+        validatePage(page, size);
+        var metadata = metadata(id);
+        return new Detail(id, metadata.termCode(), metadata.source(),
+                new PageResponse<>(readCourses(id, page, size), metadata.courseCount(), page, size));
+    }
+
+    @Transactional(readOnly = true)
+    public BusinessException unsupportedRollback(long id) {
+        metadata(id);
+        return new BusinessException(ErrorCode.CATALOG_ROLLBACK_UNSUPPORTED,
+                ErrorCode.CATALOG_ROLLBACK_UNSUPPORTED.defaultMessage());
+    }
+
+    private Metadata metadata(long id) {
+        return jdbc.sql("""
                 SELECT t.code AS term_code, b.* FROM course_catalog_batch b
                 JOIN academic_term t ON t.id = b.term_id WHERE b.id = :id
                 """).param("id", id).query((row, index) -> new Metadata(
@@ -105,7 +174,10 @@ class CourseCatalogService {
                         row.getString("fetched_at"), row.getString("content_hash"), row.getString("parser_version"),
                         row.getString("raw_file_id")))).optional()
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "课程目录批次不存在"));
-        var courses = jdbc.sql("""
+    }
+
+    private List<Course> readCourses(long id, int page, int size) {
+        return jdbc.sql("""
                 SELECT course_code, course_name, credits, department_name, source_table, source_row
                 FROM course_catalog_entry WHERE batch_id = :id ORDER BY course_code LIMIT :size OFFSET :offset
                 """).param("id", id).param("size", size).param("offset", (long) (page - 1) * size)
@@ -116,22 +188,45 @@ class CourseCatalogService {
                     return new Course(row.getString("course_code"), row.getString("course_name"),
                             row.getBigDecimal("credits"), row.getString("department_name"), location);
                 }).list();
-        return new Detail(id, metadata.termCode(), metadata.source(),
-                new PageResponse<>(courses, metadata.courseCount(), page, size));
     }
 
-    private List<Course> normalize(List<Course> requested) {
+    private static void validatePage(int page, int size) {
+        if (page < 1 || size < 1 || size > 100) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "页码必须大于 0，每页支持 1 到 100 条");
+        }
+    }
+
+    private static String termCode(String value) {
+        if (!value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,39}")) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "学期编号格式不正确");
+        }
+        return value.toUpperCase(Locale.ROOT);
+    }
+
+    private long findTerm(String term) {
+        return jdbc.sql("SELECT id FROM academic_term WHERE code = :term").param("term", term)
+                .query(Long.class).optional()
+                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "学期编号不存在"));
+    }
+
+    private static CurriculumPlan.Source normalizeSource(CurriculumPlan.Source source, Consumer<Review> review) {
+        return AcademicImportSource.normalize(source, (field, reason) -> review.accept(new Review(field, reason, null)));
+    }
+
+    private static List<Course> normalize(List<Course> requested, Consumer<Review> review) {
         var normalized = new TreeMap<String, Course>();
-        for (var course : requested) {
+        for (int index = 0; index < requested.size(); index++) {
+            var course = requested.get(index);
             String code = course.courseCode().toUpperCase(Locale.ROOT);
             var location = course.sourceLocation();
+            String field = "courses[" + index + "]";
             if (location != null && location.page() != null) {
-                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "课程目录只接受表格和行号");
+                review.accept(new Review(field + ".sourceLocation.page", "UNSUPPORTED_PAGE", location));
             }
             var entry = new Course(code, course.courseName().strip(),
                     course.credits().stripTrailingZeros(), course.department().strip(), location);
             if (normalized.putIfAbsent(code, entry) != null) {
-                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "导入批次有重复课程代码 " + code);
+                review.accept(new Review(field + ".courseCode", "DUPLICATE_COURSE_CODE", location));
             }
         }
         return List.copyOf(normalized.values());
@@ -169,6 +264,23 @@ class CourseCatalogService {
     }
 
     record Detail(long batchId, String termCode, CurriculumPlan.Source source, PageResponse<Course> courses) {
+    }
+
+    record BatchSummary(long batchId, String termCode, String sourceId, int courseCount, Instant createdAt,
+                        boolean rollbackSupported) {
+    }
+
+    record Review(String field, String reason, CurriculumPlan.Location sourceLocation) {
+    }
+
+    record Change(Course before, Course after) {
+    }
+
+    record Preview(Long baseBatchId, List<Course> added, List<Change> modified, List<Course> missing,
+                   int unchanged, List<Review> reviewItems) {
+        static Preview invalid(Long baseBatchId, List<Review> reviews) {
+            return new Preview(baseBatchId, List.of(), List.of(), List.of(), 0, List.copyOf(reviews));
+        }
     }
 
     private record Metadata(String termCode, int courseCount, CurriculumPlan.Source source) {
