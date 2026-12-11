@@ -59,7 +59,7 @@ local function removeEnrollment()
         if redis.call('HGET', occupancy, token) ~= enrollment then return false end
     end
     redis.call('HDEL', activeClasses, class)
-    redis.call('HINCRBY', profile, 'used', -cost)
+    if cost > 0 then redis.call('HINCRBY', profile, 'used', -cost) end
     for _, token in ipairs(tokens) do redis.call('HDEL', occupancy, token) end
     return true
 end
