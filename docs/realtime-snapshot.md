@@ -28,7 +28,7 @@
 
 运行中更换快照时，先执行 `SET dhu:rt:admissions-paused 1`。工作进程继续发送、确认和释放旧记录。等未结请求和待释放占用清零后，从同一学期的最终事实生成新代。**热切换仅用于等价重建**，须保留原有轮次、规则、学生学分上限、授权、释放日历、实时余额、有效关系、历史选课归属、占用和候补。余额偏差先走下文的受控修复。需要变更轮次、教务规则或学期时，另行组织停服迁移，由教务核准来源，按新规则重算并对账，再验收开放。本命令不会执行该迁移。保留旧代、全局幂等映射和收据，禁止通过删除 active 指针冒充首次发布。
 
-导入完成后用 `SET <p>ready 1` 封存新代。校验和发布期间，导入方必须停止写该代。导入方只写表中列出的键；`cutover`、`cutover-keys`、`cutover-seen` 为校验脚本专用。首次开账和热切换均先重复执行：
+导入完成后用 `SET <p>ready 1` 封存新代。校验和发布期间，导入方必须停止写该代。导入方只写表中列出的键；`cutover`、`cutover-keys`、`cutover-seen` 和 `round-directory` 为校验脚本专用。轮次索引由校验脚本从实际轮次生成，发布后用于按学期和班次查询。索引不计入 `initialEntries`，已发布的旧代若没有索引，选课页仍能用教务公布的编号提交。首次开账和热切换均先重复执行：
 
 ```sh
 redis-cli --eval services/enrollment-service/src/main/resources/realtime/validate-cutover.lua , old_version new_version

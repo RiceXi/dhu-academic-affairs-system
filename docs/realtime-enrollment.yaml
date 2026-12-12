@@ -7,6 +7,45 @@ info:
 security:
 - bearer: []
 paths:
+  /api/v1/enrollment/realtime-rounds:
+    get:
+      operationId: listRealtimeRounds
+      summary: 查询当前发布快照的实时轮次
+      description: 可按教学班筛选。其他学期返回空列表；旧代缺少轮次索引时返回 503。
+      parameters:
+        - name: termCode
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 40 }
+        - name: teachingClassId
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: 查询成功。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data, traceId]
+                properties:
+                  code: { const: OK }
+                  message: { type: string }
+                  traceId: { type: string }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, phase, opensAt, closesAt]
+                      properties:
+                        id: { type: integer, format: int64, minimum: 1 }
+                        phase: { enum: [SECOND, ADJUST] }
+                        opensAt: { type: string, format: date-time }
+                        closesAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/v1/enrollment/registrations:
     post:
       operationId: register
