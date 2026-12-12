@@ -7,12 +7,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -65,7 +67,7 @@ class AcademicExtrasIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].body").value("Synthetic content"));
         mvc.perform(get(NOTICES).param("termCode", "T23-NOTICES").with(jwt().authorities(TEACHER)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
-        org.assertj.core.api.Assertions.assertThat(jdbc.sql("""
+        assertThat(jdbc.sql("""
                 SELECT COUNT(*) FROM audit_log WHERE action = 'ACADEMIC_NOTICE_PUBLISH'
                 """).query(Long.class).single()).isEqualTo(1);
     }
@@ -75,7 +77,8 @@ class AcademicExtrasIntegrationTest {
         newTerm("T23-REPORT");
         newStudent("synthetic-t23-one");
         newStudent("synthetic-t23-two");
-        jdbc.sql("INSERT INTO course (code, name) VALUES ('T23-COURSE', '=Synthetic Course, "Quoted"')").update();
+        jdbc.sql("INSERT INTO course (code, name) VALUES ('T23-COURSE', :name)")
+                .param("name", "=Synthetic Course, \"Quoted\"").update();
         jdbc.sql("INSERT INTO department (code, name) VALUES ('T23-DEP', 'Synthetic department')").update();
         jdbc.sql("""
                 INSERT INTO teaching_task (term_id, course_id, department_id, course_name_snapshot, fingerprint)
@@ -143,7 +146,7 @@ class AcademicExtrasIntegrationTest {
                 .param("no", selectionNo).query(Long.class).single();
     }
 
-    private static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor student(String name) {
+    private static JwtRequestPostProcessor student(String name) {
         return jwt().jwt(builder -> builder.subject(name)).authorities(
                 new SimpleGrantedAuthority("ROLE_STUDENT"), new SimpleGrantedAuthority("enrollment:read"));
     }
