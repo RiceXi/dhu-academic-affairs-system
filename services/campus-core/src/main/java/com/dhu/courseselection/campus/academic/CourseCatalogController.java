@@ -79,11 +79,12 @@ class CourseCatalogController {
     }
 
     @PostMapping("/{batchId}/rollback")
-    @Operation(summary = "明确拒绝当前不支持的课程目录批次回滚")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
-            description = "CATALOG_ROLLBACK_UNSUPPORTED，保留原批次并通过更正批次处理")
-    public ApiResponse<Void> rollback(@PathVariable long batchId) {
-        throw catalog.unsupportedRollback(batchId);
+    @Operation(summary = "回滚课程目录批次", description = "保留快照与来源记录。撤销当前批次后使用同学期最近的有效批次。重复调用返回已有结果。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+            description = "已回滚或此前已回滚")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "课程目录批次不存在")
+    public ApiResponse<CourseCatalogService.RollbackResult> rollback(@PathVariable long batchId, Principal actor) {
+        return ApiResponse.success(catalog.rollback(batchId, actor.getName()), TraceIdFilter.currentTraceId());
     }
 
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
