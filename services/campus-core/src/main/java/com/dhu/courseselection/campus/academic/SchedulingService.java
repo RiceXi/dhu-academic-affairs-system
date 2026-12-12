@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 import static com.dhu.courseselection.campus.academic.Scheduling.*;
 import static com.dhu.courseselection.campus.academic.SchedulingStore.StoredDraft;
@@ -107,10 +108,32 @@ class SchedulingService {
         var term = term(termCode, false);
         var publication = store.latest(term.id())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "学期课表尚未发布"));
-        var lessons = audience.teacher() == null && enrollments.configured()
-                ? store.enrolledTimetable(publication.id(), week, enrollments.confirmedClasses(accessToken))
-                : store.timetable(publication.id(), week, audience);
-        return new Timetable(term.code(), publication.revision(), week, lessons);
+        var classIds = audience.teacher() == null && enrollments.configured()
+                ? enrollments.confirmedClasses(accessToken) : null;
+        var lessons = visibleLessons(publication.id(), week, audience, classIds);
+        var changes = store.previousPublicationId(term.id(), publication.revision())
+                .map(previousId -> {
+                    var previous = visibleLessons(previousId, week, audience, classIds);
+                    return new ScheduleChanges(changedLessons(week, lessons, previous),
+                            changedLessons(week, previous, lessons));
+                }).orElseGet(() -> new ScheduleChanges(List.of(), List.of()));
+        return new Timetable(term.code(), publication.revision(), week, lessons, changes);
+    }
+
+    private List<Lesson> visibleLessons(long publication, int week, SchedulingStore.Audience audience,
+                                        List<Long> confirmedClasses) {
+        return confirmedClasses == null ? store.timetable(publication, week, audience)
+                : store.enrolledTimetable(publication, week, confirmedClasses);
+    }
+
+    private List<Lesson> changedLessons(int week, List<Lesson> candidate, List<Lesson> baseline) {
+        var slots = baseline.stream().map(lesson -> slot(week, lesson)).collect(Collectors.toSet());
+        return candidate.stream().filter(lesson -> !slots.contains(slot(week, lesson))).toList();
+    }
+
+    private Entry slot(int week, Lesson lesson) {
+        return new Entry(lesson.teachingClassId(), week, lesson.date(), lesson.firstPeriod(), lesson.lastPeriod(),
+                lesson.startsAt(), lesson.endsAt(), lesson.roomCode(), lesson.campusCode());
     }
 
     private DraftView view(Term term, StoredDraft draft) {

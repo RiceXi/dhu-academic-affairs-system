@@ -17,7 +17,7 @@ const error = ref("");
 const queried = ref(false);
 const curriculum = computed(() => props.kind === "curriculum");
 async function load() {
-  if (busy.value || (!curriculum.value && (!term.value || !Number.isInteger(week.value) || week.value < 1))) return;
+  if (busy.value || (!curriculum.value && (!term.value || !Number.isInteger(week.value) || week.value < 1 || week.value > 53))) return;
   busy.value = true;
   queried.value = true;
   error.value = "";
@@ -50,12 +50,12 @@ watch(() => props.kind, () => { if (curriculum.value) void load(); }, { immediat
     <button v-if="curriculum" :disabled="busy" @click="load">刷新培养方案</button>
     <form v-else @submit.prevent="load">
       <label>学期代码<input v-model.trim="term" required :disabled="busy"></label>
-      <label>周次<input v-model.number="week" type="number" min="1" required :disabled="busy"></label>
+      <label>周次<input v-model.number="week" type="number" min="1" max="53" required :disabled="busy"></label>
       <button :disabled="busy">查询</button>
     </form>
     <div v-if="!curriculum && queried" class="actions">
       <button :disabled="busy || week <= 1" @click="move(-1)">上一周</button>
-      <button :disabled="busy || !term" @click="move(1)">下一周</button>
+      <button :disabled="busy || !term || week >= 53" @click="move(1)">下一周</button>
     </div>
     <p v-if="busy" role="status">加载中…</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -70,7 +70,7 @@ watch(() => props.kind, () => { if (curriculum.value) void load(); }, { immediat
     </template>
     <template v-if="timetable">
       <p>{{ timetable.termCode }} · 第 {{ timetable.week }} 周 · 发布版 {{ timetable.revision }}</p>
-      <TimetableGrid :lessons="timetable.lessons" />
+      <TimetableGrid :lessons="timetable.lessons" :changes="timetable.changes" />
     </template>
   </section>
 </template>

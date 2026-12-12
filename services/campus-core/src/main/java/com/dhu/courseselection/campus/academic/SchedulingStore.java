@@ -116,6 +116,13 @@ class SchedulingStore {
                 """).param("term", term).query(this::publication).optional();
     }
 
+    Optional<Long> previousPublicationId(long term, long revision) {
+        return jdbc.sql("""
+                SELECT id FROM schedule_publish_log
+                WHERE term_id = :term AND revision < :revision ORDER BY revision DESC LIMIT 1
+                """).param("term", term).param("revision", revision).query(Long.class).optional();
+    }
+
     Publication publish(long term, long revision, String actor, List<Entry> entries,
                         Map<Long, Section> sections, Map<Long, List<Long>> groups) {
         long id = AcademicSql.insertWithKey(jdbc.sql("""
