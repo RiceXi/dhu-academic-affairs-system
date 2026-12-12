@@ -8,7 +8,13 @@ export const academic = "/api/v1/admin/academic";
 export class AdminError extends Error {
   constructor(readonly status: number, message: string, readonly data: unknown) { super(message); }
 }
-export const readJson = (text: string) => parse(text, null, parseNumberAndBigInt);
+export function readJson(text: string) {
+  return parse(text, null, value => {
+    const exact = parseNumberAndBigInt(value);
+    const numeric = Number(exact);
+    return typeof exact === "bigint" && Number.isSafeInteger(numeric) ? numeric : exact;
+  });
+}
 export const formatJson = (data: unknown) => stringify(data, null, 2) ?? "";
 export const json = (method: string, data: unknown): RequestInit => ({ method, body: stringify(data) });
 
