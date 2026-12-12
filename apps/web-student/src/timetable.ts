@@ -16,6 +16,12 @@ export interface Timetable {
   revision: number | bigint;
   week: number;
   lessons: Lesson[];
+  changes?: ScheduleChanges;
+}
+
+export interface ScheduleChanges {
+  added: Lesson[];
+  removed: Lesson[];
 }
 
 export const weekDays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];

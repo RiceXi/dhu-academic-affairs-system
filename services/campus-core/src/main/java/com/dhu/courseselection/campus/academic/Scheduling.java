@@ -139,7 +139,11 @@ final class Scheduling {
 
     record PublishedWeek(String termCode, long revision, int week, PageResponse<Lesson> lessons) {}
 
-    record Timetable(String termCode, long revision, int week, List<Lesson> lessons) {
+    record Timetable(String termCode, long revision, int week, List<Lesson> lessons, ScheduleChanges changes) {
+    }
+
+    @Schema(description = "同周课次相对上一已发布版本的变化，按当前账号可见教学班计算")
+    record ScheduleChanges(List<Lesson> added, List<Lesson> removed) {
     }
 
     record Lesson(long teachingClassId, String courseCode, String courseName, String selectionNo, String classNo,
