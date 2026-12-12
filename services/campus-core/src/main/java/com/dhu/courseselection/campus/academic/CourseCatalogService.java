@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -56,10 +57,14 @@ class CourseCatalogService {
         long termId = jdbc.sql("SELECT id FROM academic_term WHERE code = :term FOR UPDATE")
                 .param("term", term).query(Long.class).optional()
                 .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "学期编号不存在"));
-        var existing = jdbc.sql("SELECT id FROM course_catalog_batch WHERE term_id = :term AND fingerprint = :fingerprint")
-                .param("term", termId).param("fingerprint", fingerprint).query(Long.class).optional();
+        var existing = jdbc.sql("""
+                SELECT id, rolled_back_at FROM course_catalog_batch
+                WHERE term_id = :term AND fingerprint = :fingerprint
+                """).param("term", termId).param("fingerprint", fingerprint)
+                .query((row, index) -> new ImportResult(row.getLong("id"), term, courses.size(), true,
+                        instant(row.getTimestamp("rolled_back_at")))).optional();
         if (existing.isPresent()) {
-            return new ImportResult(existing.get(), term, courses.size(), true);
+            return existing.get();
         }
 
         long id = AcademicSql.insertWithKey(jdbc.sql("""
@@ -92,7 +97,7 @@ class CourseCatalogService {
                     statement.setObject(7, location == null ? null : location.row(), java.sql.Types.INTEGER);
                 });
         audit.recordInCurrentTransaction("COURSE_CATALOG_IMPORT", actor, "course-catalog/batches/" + id);
-        return new ImportResult(id, term, courses.size(), false);
+        return new ImportResult(id, term, courses.size(), false, null);
     }
 
     @Transactional(readOnly = true)
@@ -102,12 +107,18 @@ class CourseCatalogService {
         long termId = findTerm(term);
         long total = jdbc.sql("SELECT COUNT(*) FROM course_catalog_batch WHERE term_id = :term")
                 .param("term", termId).query(Long.class).single();
+        Long currentId = currentBatchId(termId);
         var items = jdbc.sql("""
-                SELECT id, source_id, course_count, created_at FROM course_catalog_batch
+                SELECT id, source_id, course_count, created_at, rolled_back_at FROM course_catalog_batch
                 WHERE term_id = :term ORDER BY id DESC LIMIT :size OFFSET :offset
                 """).param("term", termId).param("size", size).param("offset", (long) (page - 1) * size)
-                .query((row, index) -> new BatchSummary(row.getLong("id"), term, row.getString("source_id"),
-                        row.getInt("course_count"), row.getTimestamp("created_at").toInstant(), false)).list();
+                .query((row, index) -> {
+                    long id = row.getLong("id");
+                    Instant rolledBackAt = instant(row.getTimestamp("rolled_back_at"));
+                    return new BatchSummary(id, term, row.getString("source_id"), row.getInt("course_count"),
+                            row.getTimestamp("created_at").toInstant(), rolledBackAt == null, rolledBackAt,
+                            Long.valueOf(id).equals(currentId));
+                }).list();
         return new PageResponse<>(items, total, page, size);
     }
 
@@ -153,15 +164,44 @@ class CourseCatalogService {
     public Detail get(long id, int page, int size) {
         validatePage(page, size);
         var metadata = metadata(id);
+        Long currentId = currentBatchId(metadata.termId());
         return new Detail(id, metadata.termCode(), metadata.source(),
-                new PageResponse<>(readCourses(id, page, size), metadata.courseCount(), page, size));
+                new PageResponse<>(readCourses(id, page, size), metadata.courseCount(), page, size),
+                metadata.rolledBackAt() == null, metadata.rolledBackAt(), Long.valueOf(id).equals(currentId));
     }
 
-    @Transactional(readOnly = true)
-    public BusinessException unsupportedRollback(long id) {
-        metadata(id);
-        return new BusinessException(ErrorCode.CATALOG_ROLLBACK_UNSUPPORTED,
-                ErrorCode.CATALOG_ROLLBACK_UNSUPPORTED.defaultMessage());
+    @Transactional
+    public RollbackResult rollback(long id, String actor) {
+        long termId = metadata(id).termId();
+        // Imports and rollbacks for the same term take this lock before writing catalog rows.
+        jdbc.sql("SELECT id FROM academic_term WHERE id = :term FOR UPDATE").param("term", termId)
+                .query(Long.class).single();
+        int updated = jdbc.sql("""
+                UPDATE course_catalog_batch SET rolled_back_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND rolled_back_at IS NULL
+                """).param("id", id).update();
+        if (updated == 1) {
+            audit.recordInCurrentTransaction("COURSE_CATALOG_ROLLBACK", actor, "course-catalog/batches/" + id);
+        }
+        var rolledBackAt = jdbc.sql("SELECT rolled_back_at FROM course_catalog_batch WHERE id = :id FOR UPDATE")
+                .param("id", id).query((row, index) -> row.getTimestamp("rolled_back_at").toInstant()).single();
+        // A locking read also sees imports committed while this transaction waited for the term lock.
+        var currentId = jdbc.sql("""
+                SELECT id FROM course_catalog_batch WHERE term_id = :term AND rolled_back_at IS NULL
+                ORDER BY id DESC LIMIT 1 FOR UPDATE
+                """).param("term", termId).query(Long.class).optional().orElse(null);
+        return new RollbackResult(id, rolledBackAt, currentId, updated == 0);
+    }
+
+    private Long currentBatchId(long termId) {
+        return jdbc.sql("""
+                SELECT id FROM course_catalog_batch WHERE term_id = :term AND rolled_back_at IS NULL
+                ORDER BY id DESC LIMIT 1
+                """).param("term", termId).query(Long.class).optional().orElse(null);
+    }
+
+    private static Instant instant(Timestamp value) {
+        return value == null ? null : value.toInstant();
     }
 
     private Metadata metadata(long id) {
@@ -169,10 +209,10 @@ class CourseCatalogService {
                 SELECT t.code AS term_code, b.* FROM course_catalog_batch b
                 JOIN academic_term t ON t.id = b.term_id WHERE b.id = :id
                 """).param("id", id).query((row, index) -> new Metadata(
-                row.getString("term_code"), row.getInt("course_count"),
+                row.getLong("term_id"), row.getString("term_code"), row.getInt("course_count"),
                 new CurriculumPlan.Source(row.getString("source_id"), row.getString("source_url"),
                         row.getString("fetched_at"), row.getString("content_hash"), row.getString("parser_version"),
-                        row.getString("raw_file_id")))).optional()
+                        row.getString("raw_file_id")), instant(row.getTimestamp("rolled_back_at")))).optional()
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "课程目录批次不存在"));
     }
 
@@ -260,14 +300,18 @@ class CourseCatalogService {
     ) {
     }
 
-    record ImportResult(long batchId, String termCode, int courseCount, boolean reused) {
+    record ImportResult(long batchId, String termCode, int courseCount, boolean reused, Instant rolledBackAt) {
     }
 
-    record Detail(long batchId, String termCode, CurriculumPlan.Source source, PageResponse<Course> courses) {
+    record Detail(long batchId, String termCode, CurriculumPlan.Source source, PageResponse<Course> courses,
+                  boolean rollbackSupported, Instant rolledBackAt, boolean current) {
     }
 
     record BatchSummary(long batchId, String termCode, String sourceId, int courseCount, Instant createdAt,
-                        boolean rollbackSupported) {
+                        boolean rollbackSupported, Instant rolledBackAt, boolean current) {
+    }
+
+    record RollbackResult(long batchId, Instant rolledBackAt, Long currentBatchId, boolean alreadyRolledBack) {
     }
 
     record Review(String field, String reason, CurriculumPlan.Location sourceLocation) {
@@ -283,6 +327,7 @@ class CourseCatalogService {
         }
     }
 
-    private record Metadata(String termCode, int courseCount, CurriculumPlan.Source source) {
+    private record Metadata(long termId, String termCode, int courseCount, CurriculumPlan.Source source,
+                            Instant rolledBackAt) {
     }
 }

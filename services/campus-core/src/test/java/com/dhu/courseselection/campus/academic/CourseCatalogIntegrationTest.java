@@ -111,14 +111,78 @@ class CourseCatalogIntegrationTest {
                         .with(jwt().authorities(WRITE)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.unchanged").value(2));
 
-        mvc.perform(post(API + "/" + batch + "/rollback").with(jwt().authorities(WRITE)))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CATALOG_ROLLBACK_UNSUPPORTED"));
         mvc.perform(get(API).param("termCode", "catalog-console").param("size", "1").with(jwt().authorities(WRITE)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.items[0].batchId").value(batch))
-                .andExpect(jsonPath("$.data.items[0].rollbackSupported").value(false));
+                .andExpect(jsonPath("$.data.items[0].rollbackSupported").value(true))
+                .andExpect(jsonPath("$.data.items[0].current").value(true));
         mvc.perform(get(API + "/" + batch).with(jwt().authorities(WRITE)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.courses.total").value(2));
+    }
+
+    @Test
+    void rollsBackToThePreviousBatchAndRetainsSnapshotAndAuditHistory() throws Exception {
+        jdbc.sql("""
+                INSERT INTO academic_term (code, name, starts_on, ends_on)
+                VALUES ('CATALOG-ROLLBACK', '演示学期', '2026-09-01', '2027-01-01')
+                """).update();
+        String original = REQUEST.replace("CATALOG-TEST", "CATALOG-ROLLBACK")
+                .replace("001001", "RBACK001").replace("001002", "RBACK002");
+        String revised = original.replace("目录名称", "更新名称").replace("RBACK002", "RBACK003");
+        long first = createBatch(original);
+        long latest = createBatch(revised);
+        String rollback = API + "/" + latest + "/rollback";
+
+        mvc.perform(post(rollback)).andExpect(status().isUnauthorized());
+        mvc.perform(post(rollback).with(jwt().authorities(new SimpleGrantedAuthority("academic:read"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(API + "/9223372036854775807/rollback").with(jwt().authorities(WRITE)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(API + "/" + latest).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.current").value(true));
+
+        byte[] response = mvc.perform(post(rollback).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.batchId").value(latest))
+                .andExpect(jsonPath("$.data.currentBatchId").value(first))
+                .andExpect(jsonPath("$.data.alreadyRolledBack").value(false))
+                .andExpect(jsonPath("$.data.rolledBackAt").isString())
+                .andReturn().getResponse().getContentAsByteArray();
+        String rolledBackAt = json.readTree(response).at("/data/rolledBackAt").asText();
+        mvc.perform(post(rollback).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.alreadyRolledBack").value(true))
+                .andExpect(jsonPath("$.data.rolledBackAt").value(rolledBackAt))
+                .andExpect(jsonPath("$.data.currentBatchId").value(first));
+        mvc.perform(post(API).contentType(MediaType.APPLICATION_JSON).content(revised).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.batchId").value(latest))
+                .andExpect(jsonPath("$.data.reused").value(true))
+                .andExpect(jsonPath("$.data.rolledBackAt").value(rolledBackAt));
+
+        mvc.perform(get(API).param("termCode", "CATALOG-ROLLBACK").with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].rollbackSupported").value(false))
+                .andExpect(jsonPath("$.data.items[0].current").value(false))
+                .andExpect(jsonPath("$.data.items[1].current").value(true));
+        mvc.perform(get(API + "/" + latest).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.rolledBackAt").value(rolledBackAt))
+                .andExpect(jsonPath("$.data.courses.items[0].courseName").value("更新名称"))
+                .andExpect(jsonPath("$.data.source.sourceId").value("dhu-public-query-export"));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = 'COURSE_CATALOG_ROLLBACK' AND resource = :path")
+                .param("path", "course-catalog/batches/" + latest).query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT name FROM course WHERE code = 'RBACK003'").query(String.class).single())
+                .isEqualTo("目录第二门");
+
+        mvc.perform(post(API + "/" + first + "/rollback").with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.currentBatchId").doesNotExist());
+        long corrected = createBatch(revised.replace("更新名称", "更正名称"));
+        mvc.perform(get(API + "/" + corrected).with(jwt().authorities(WRITE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.current").value(true));
+    }
+
+    private long createBatch(String request) throws Exception {
+        byte[] created = mvc.perform(post(API).contentType(MediaType.APPLICATION_JSON).content(request)
+                        .with(jwt().authorities(WRITE))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsByteArray();
+        return json.readTree(created).at("/data/batchId").asLong();
     }
 
     @Test

@@ -64,7 +64,7 @@
 
 ### 开课课程目录
 
-审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。控制台可按学期查询批次，在保存前比较同学期历史批次并读取结构化错误。通过返回的 `batchId` 分页读取课程和来源。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[分页、预览、文件限制及回滚提示](../course-catalog-import.md#导入控制台)
+审核后的课程目录可通过 `POST /api/v1/admin/academic/catalog/batches` 整批保存。控制台可按学期查询批次，在保存前比较同学期历史批次并读取结构化错误。通过返回的 `batchId` 分页读取课程和来源，根据 `current` 和 `rolledBackAt` 显示批次状态。确认回滚后调用 `POST /api/v1/admin/academic/catalog/batches/{batchId}/rollback`，用返回的 `currentBatchId` 展示新的当前批次。目录中的学院保留原表名称。教学班继续通过教学任务接口维护。[开课目录导入控制台](../course-catalog-import.md#导入控制台)
 
 ## 排课维护和发布
 
@@ -112,10 +112,13 @@
 
 `dayOfWeek` 从周一 `1` 到周日 `7`。`weekPattern` 支持 `ALL`、`ODD`、`EVEN`。可选字段 `unavailable` 用于教师或教室的不可用时间，`campusTransferMinutes` 用于跨校区通勤约束。实际发布前应覆盖该学期已登记的全部教学班。[排课规则](../scheduling.md)
 
+教务端用 `GET /api/v1/admin/schedule/{termCode}/published-week?week=1&page=1&size=20` 查询已发布的安排，可选 `courseCode` 精确筛选。返回学期、周次、已发布版本和 `lessons` 分页，草稿修改不会改变此查询。缺少 `academic:write` 返回 HTTP 403，未发布返回 HTTP 404。
+
 ## 学生和教师周课表
 
 - 管理端用 `PUT /api/v1/admin/schedule/accounts/{username}` 绑定项目账号，提交 `{ "kind": "STUDENT", "code": "DEMO-S01" }` 或 `{ "kind": "TEACHER", "code": "DEMO-T01" }`。
 - 学生和教师页面统一请求 `GET /api/v1/timetables/me?termCode=20262027A&week=1`。后端从当前登录账号识别本人。未绑定有效课表身份时返回 HTTP 403，学期尚未发布课表时返回 HTTP 404。
+- `data.lessons` 返回当前发布版。 `data.changes.added` 和 `data.changes.removed` 分别列出该周相对上一已发布版本的新安排和原安排，每项采用与 `lessons` 相同的字段。日期、节次、时间、校区或教室有变化时，页面分别显示调整后的安排和原安排。首次发布时两个列表均为空。两个版本都按当前账号可见的教学班过滤。
 - 返回 `data.termCode`、`data.revision`、`data.week` 和 `data.lessons`。每个时段含 `teachingClassId`、`courseCode`、`courseName`、`date`、起止节次、起止时间、教室和校区。发布后某周无课时，`lessons` 为空数组。
 
 教师按授课关系读取课表。配置选课服务后，学生课表随确认选课及退课结果更新，选课数据暂不可用时返回 HTTP 503。[部署和联调说明](../scheduling.md)
@@ -130,4 +133,7 @@
 
 学生和教师用自己的项目账号进入周课表。学期代码和周次由本人填写，课表显示已发布版本、日期、节次、校区和教室。跨节课程占用对应时段，重叠时段有文字提示。
 
-学期、轮次、课程目录与教学班列表仍缺少学生可读的公开接口。联调时按项目教务提供的学期代码、轮次及教学班编号填写，请勿用管理员接口作为学生端数据源。
+学生以 `STUDENT` 角色和 `enrollment:read` 权限调用 `GET /api/v1/terms` 列出可查询的有效学期。学生可以通过 `GET /api/v1/courses?termCode=…&keyword=…&page=1&size=20` 查课程，再通过 `GET /api/v1/teaching-classes?termCode=…&courseCode=…&page=1&size=20` 查班次。这两个列表使用 `items`、`total`、`page` 和 `size` 封装，班次显示配置容量。提交选课须使用班次的 `teachingClassId`，轮次仍会检查资格和容量。
+
+首次选课轮次通过 `GET /api/v1/enrollment/first-rounds?termId=…&limit=20` 查询。后续页面用上页最后一个 `id` 作为 `after`。接口详情见[首次选课批次 OpenAPI](../first-round-batches.yaml)。实时轮次通过 `GET /api/v1/enrollment/realtime-rounds?termCode=…` 查询，可使用 `teachingClassId` 筛选。列表显示开放和截止时间。未生成查询索引的旧快照返回 503，已公布的轮次仍可手动填写。
+- 学生开课查询使用该学期最近的有效目录批次，并纳入独立登记的教学任务。回滚当前批次后，下次查询使用上一有效批次；所有目录批次都已回滚时，仍可查询登记过教学任务的课程。

@@ -1,5 +1,6 @@
 package com.dhu.courseselection.campus.academic;
 
+import com.dhu.courseselection.common.api.PageResponse;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,11 +23,13 @@ import static com.dhu.courseselection.campus.academic.Scheduling.*;
 
 @Repository
 class SchedulingStore {
-    private static final String TIMETABLE_ROWS = """
-            SELECT e.*, c.selection_no, c.class_no, t.course_name_snapshot, cr.code AS course_code
+    private static final String TIMETABLE_FROM = """
             FROM schedule_entry e JOIN teaching_class c ON c.id = e.teaching_class_id
             JOIN teaching_task t ON t.id = c.task_id JOIN course cr ON cr.id = t.course_id
             """;
+    private static final String TIMETABLE_ROWS = """
+            SELECT e.*, c.selection_no, c.class_no, t.course_name_snapshot, cr.code AS course_code
+            """ + TIMETABLE_FROM;
     private static final String TIMETABLE_ORDER = " ORDER BY e.teaching_date, e.starts_at, e.teaching_class_id";
     private final JdbcClient jdbc;
     private final JdbcTemplate batch;
@@ -114,6 +117,13 @@ class SchedulingStore {
                 SELECT id, revision, entry_count, published_at FROM schedule_publish_log
                 WHERE term_id = :term ORDER BY revision DESC LIMIT 1
                 """).param("term", term).query(this::publication).optional();
+    }
+
+    Optional<Long> previousPublicationId(long term, long revision) {
+        return jdbc.sql("""
+                SELECT id FROM schedule_publish_log
+                WHERE term_id = :term AND revision < :revision ORDER BY revision DESC LIMIT 1
+                """).param("term", term).param("revision", revision).query(Long.class).optional();
     }
 
     Publication publish(long term, long revision, String actor, List<Entry> entries,
@@ -220,6 +230,20 @@ class SchedulingStore {
         return lessons(jdbc.sql(TIMETABLE_ROWS + """
                 WHERE e.publication_id = :publication AND e.week_no = :week AND e.teaching_class_id IN (:classes)
                 """ + TIMETABLE_ORDER).param("publication", publication).param("week", week).param("classes", classIds));
+    }
+
+    PageResponse<Lesson> publishedWeek(long publication, int week, String courseCode, int page, int size) {
+        String where = """
+                WHERE e.publication_id = :publication AND e.week_no = :week
+                    AND (:course = '' OR cr.code = :course)
+                """;
+        long total = jdbc.sql("SELECT COUNT(*) " + TIMETABLE_FROM + where)
+                .param("publication", publication).param("week", week).param("course", courseCode)
+                .query(Long.class).single();
+        var rows = lessons(jdbc.sql(TIMETABLE_ROWS + where + TIMETABLE_ORDER + " LIMIT :size OFFSET :offset")
+                .param("publication", publication).param("week", week).param("course", courseCode)
+                .param("size", size).param("offset", (page - 1L) * size));
+        return new PageResponse<>(rows, total, page, size);
     }
 
     private List<Lesson> lessons(JdbcClient.StatementSpec query) {

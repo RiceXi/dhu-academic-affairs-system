@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import AdminIdentity from "./AdminIdentity.vue";
+import AcademicWorkflows from "./AcademicWorkflows.vue";
+import CatalogImportPanel from "./CatalogImportPanel.vue";
+import { AdminError, integer, json, readJson } from "./adminApi";
+import type { Id } from "./adminApi";
 
 const resources = [
   { key: "terms", label: "学期" },
@@ -14,14 +19,14 @@ interface ResourceFields {
   code: string;
   name: string;
   active: boolean;
-  parentId: number | null;
+  parentId: Id | null;
   gradeYear: number | null;
   startsOn: string | null;
   endsOn: string | null;
 }
 
 interface AcademicRecord extends ResourceFields {
-  id: number;
+  id: Id;
   version: number;
 }
 
@@ -34,10 +39,25 @@ interface Page {
 
 interface Login {
   accessToken: string;
+  refreshToken: string;
   user: { authorities: string[] };
 }
 
 const token = ref("");
+let refreshToken = "";
+const authorities = ref<string[]>([]);
+const tab = ref("reference");
+const parentIdInput = ref("");
+const academicWrite = computed(() => authorities.value.includes("academic:write"));
+const canReadUsers = computed(() => authorities.value.includes("identity:read"));
+const canWriteUsers = computed(() => authorities.value.includes("identity:write"));
+const tabs = computed(() => [
+  ...(academicWrite.value ? [
+    { key: "reference", label: "基础数据" }, { key: "curriculum", label: "培养方案与先修" },
+    { key: "teaching", label: "教学任务" }, { key: "schedule", label: "排课发布" }, { key: "import", label: "导入控制台" }
+  ] : []),
+  ...(canReadUsers.value ? [{ key: "identity", label: "用户和角色" }] : [])
+]);
 const username = ref("");
 const password = ref("");
 const busy = ref(false);
@@ -57,14 +77,18 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   if (options.body) headers.set("Content-Type", "application/json");
   if (token.value) headers.set("Authorization", "Bearer " + token.value);
 
-  const response = await fetch(url, { ...options, headers });
-  const body = await response.json().catch(() => null);
+  const response = await fetch(url, { ...options, headers, signal: AbortSignal.timeout(15000) });
+  const raw = await response.text();
+  let body: { code?: string; message?: string; traceId?: string; data?: T } | undefined;
+  try { body = readJson(raw) as typeof body; } catch { /* A gateway can return a non-JSON response. */ }
   if (response.status === 401 && token.value) {
     resetSession();
     throw new Error("登录已失效，请重新登录。");
   }
   if (!response.ok || body?.code !== "OK") {
-    throw new Error(body?.message ?? "请求失败，请确认教务服务已启动。");
+    const message = body?.message ?? (response.status === 413
+      ? "请求体超过网关限制，请拆分批次。" : `请求失败（HTTP ${response.status}）`);
+    throw new AdminError(response.status, body?.traceId ? `${message}（追踪号 ${body.traceId}）` : message, body?.data);
   }
   return body.data as T;
 }
@@ -93,6 +117,8 @@ async function load(pageNumber = 1, code = appliedFilter.value) {
 
 function resetSession() {
   token.value = "";
+  refreshToken = "";
+  authorities.value = [];
   password.value = "";
   page.value = { items: [], total: 0, page: 1, size: 20 };
   appliedFilter.value = "";
@@ -103,6 +129,14 @@ function resetSession() {
   error.value = "";
 }
 
+function logout() {
+  return run(async () => {
+    const tokenToRevoke = refreshToken;
+    resetSession();
+    if (tokenToRevoke) await request("/api/v1/auth/logout", json("POST", { refreshToken: tokenToRevoke }));
+  });
+}
+
 function signIn() {
   return run(async () => {
     const credentials = { username: username.value.trim(), password: password.value };
@@ -111,11 +145,15 @@ function signIn() {
       method: "POST",
       body: JSON.stringify(credentials)
     });
-    if (!result.user.authorities.includes("academic:write")) {
-      throw new Error("此账号没有维护教务基础数据的权限。");
+    if (!result.user.authorities.includes("ROLE_ADMIN")) {
+      await request("/api/v1/auth/logout", json("POST", { refreshToken: result.refreshToken }));
+      throw new Error("此账号没有管理员权限。");
     }
     token.value = result.accessToken;
-    await load();
+    refreshToken = result.refreshToken;
+    authorities.value = result.user.authorities;
+    tab.value = tabs.value[0]?.key ?? "";
+    if (academicWrite.value) await load();
   });
 }
 
@@ -133,6 +171,7 @@ function openResource(key: string) {
 
 function openForm(row: AcademicRecord | null) {
   editing.value = row;
+  parentIdInput.value = row?.parentId == null ? "" : String(row.parentId);
   error.value = "";
   status.value = "";
   form.value = row ? { ...row } : {
@@ -143,16 +182,14 @@ function openForm(row: AcademicRecord | null) {
 function save() {
   return run(async () => {
     if (!form.value) return;
-    const { code, name, active, parentId, gradeYear, startsOn, endsOn } = form.value;
+    const { code, name, active, gradeYear, startsOn, endsOn } = form.value;
+    const parentId = resource.value.parent ? integer(parentIdInput.value) : null;
     const current = editing.value;
     const requestBody = {
       code: code.trim(), name: name.trim(), active, parentId, gradeYear, startsOn, endsOn,
       version: current?.version
     };
-    await request<AcademicRecord>(endpoint.value + (current ? "/" + current.id : ""), {
-      method: current ? "PUT" : "POST",
-      body: JSON.stringify(requestBody)
-    });
+    await request<AcademicRecord>(endpoint.value + (current ? "/" + current.id : ""), json(current ? "PUT" : "POST", requestBody));
 
     form.value = null;
     editing.value = null;
@@ -166,8 +203,8 @@ function save() {
 <template>
   <section id="academic" class="academic-panel" aria-labelledby="academic-heading">
     <header class="academic-toolbar">
-      <h2 id="academic-heading">教务基础数据</h2>
-      <button v-if="token" type="button" :disabled="busy" @click="resetSession">退出登录</button>
+      <h2 id="academic-heading">教务管理</h2>
+      <button v-if="token" type="button" :disabled="busy" @click="logout">退出登录</button>
     </header>
 
     <form v-if="!token" class="academic-fields" @submit.prevent="signIn">
@@ -177,6 +214,16 @@ function save() {
     </form>
 
     <template v-else>
+      <nav class="academic-actions" aria-label="教务模块">
+        <button v-for="item in tabs" :key="item.key" :disabled="busy" :aria-pressed="tab === item.key"
+          @click="tab = item.key">{{ item.label }}</button>
+      </nav>
+      <p v-if="!tabs.length">当前管理账号暂无模块权限。</p>
+      <AdminIdentity v-if="tab === 'identity' && canReadUsers" :request="request" :can-write="canWriteUsers" />
+      <CatalogImportPanel v-else-if="tab === 'import' && academicWrite" :request="request" />
+      <AcademicWorkflows v-else-if="academicWrite && (tab === 'curriculum' || tab === 'teaching' || tab === 'schedule')"
+        :key="tab" :mode="tab" :request="request" />
+      <template v-else-if="academicWrite">
       <nav aria-label="教务数据分类" class="academic-actions">
         <button
           v-for="item in resources" :key="item.key" type="button"
@@ -198,7 +245,7 @@ function save() {
         </label>
         <label>名称<input v-model="form.name" required maxlength="100" /></label>
         <label v-if="resource.parent">{{ resource.parent }} ID
-          <input v-model.number="form.parentId" type="number" required min="1" step="1" />
+          <input v-model.trim="parentIdInput" inputmode="numeric" required />
         </label>
         <label v-if="selected === 'class-groups'">入学年份
           <input v-model.number="form.gradeYear" type="number" min="1900" max="9999" step="1" required />
@@ -225,7 +272,7 @@ function save() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in page.items" :key="row.id">
+            <tr v-for="row in page.items"  :key="String(row.id)">
               <td>{{ row.id }}</td><td>{{ row.code }}</td><td>{{ row.name }}</td>
               <td v-if="resource.parent">{{ row.parentId }}</td>
               <td v-if="selected === 'class-groups'">{{ row.gradeYear }}</td>
@@ -243,6 +290,7 @@ function save() {
         <span>第 {{ page.page }} 页，共 {{ page.total }} 条</span>
         <button type="button" :disabled="busy || page.page * page.size >= page.total" @click="run(() => load(page.page + 1))">下一页</button>
       </div>
+      </template>
     </template>
 
     <p v-if="busy" role="status">正在处理…</p>

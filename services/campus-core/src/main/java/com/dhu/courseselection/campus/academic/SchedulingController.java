@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
@@ -43,6 +44,14 @@ class SchedulingController {
     @Operation(summary = "查看当前草稿和已发布版本")
     public ApiResponse<DraftView> draft(@PathVariable String termCode) {
         return ok(schedules.draft(termCode));
+    }
+
+    @GetMapping("/{termCode}/published-week")
+    @Operation(summary = "按学期和周次分页查看已发布的上课安排")
+    public ApiResponse<PublishedWeek> publishedWeek(@PathVariable String termCode, @RequestParam int week,
+            @RequestParam(defaultValue = "") String courseCode, @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ok(schedules.publishedWeek(termCode, week, courseCode, page, size));
     }
 
     @PostMapping("/check")

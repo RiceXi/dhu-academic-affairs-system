@@ -24,6 +24,7 @@ async function logout() {
     </header>
     <nav v-if="session.user" class="actions" aria-label="学生端导航">
       <RouterLink to="/">首页</RouterLink>
+      <RouterLink v-if="session.has('ROLE_STUDENT', 'enrollment:read')" to="/catalog">开课查询</RouterLink>
       <RouterLink v-if="session.has('ROLE_STUDENT')" to="/curriculum">培养方案</RouterLink>
       <RouterLink v-if="session.has('ROLE_STUDENT')" to="/first-round">第一次志愿</RouterLink>
       <RouterLink v-if="session.has('ROLE_STUDENT')" to="/realtime">实时选课</RouterLink>
