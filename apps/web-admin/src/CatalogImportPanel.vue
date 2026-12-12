@@ -96,6 +96,8 @@ function save() {
     </template>
     <template v-if="detail">
       <h4>批次 {{ detail.batchId }} · {{ detail.termCode }}</h4>
+      <button type="button" disabled aria-describedby="catalog-rollback-help">回滚批次</button>
+      <p id="catalog-rollback-help">此批次不支持回滚。请更正数据、重新预览并导入新的批次。</p>
       <details><summary>来源与版本</summary>
         <dl><template v-for="(value, key) in detail.source" :key="key"><dt>{{ key }}</dt><dd>{{ value }}</dd></template></dl>
       </details>
