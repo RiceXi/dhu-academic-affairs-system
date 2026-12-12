@@ -9,6 +9,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class StudentOfferingsIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
+    @Autowired CourseCatalogService catalog;
 
     @Test
     void readsOnlyStudentCatalogDataAndPreservesBusinessCodes() throws Exception {
@@ -57,5 +61,36 @@ class StudentOfferingsIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].selectionNo").value("000001"));
         mvc.perform(get("/api/v1/courses").param("termCode", "STUDENT-BROWSE").param("size", "101").with(student))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void readsTheCurrentCatalogAndRestoresThePreviousCatalogAfterRollback() throws Exception {
+        jdbc.sql("""
+                INSERT INTO academic_term (code, name, starts_on, ends_on)
+                VALUES ('BROWSE-ROLLBACK', 'Synthetic term', '2026-09-01', '2027-01-01')
+                """).update();
+        var source = new CurriculumPlan.Source("manual-csv", "urn:dhu:manual-csv:" + "a".repeat(64),
+                "2026-12-08T00:00:00Z", "a".repeat(64), "demo-v1", "demo/rollback.csv");
+        long original = saveCatalog(source, "BROWSE-OLD");
+        long latest = saveCatalog(source, "BROWSE-NEW");
+        var student = jwt().authorities(new SimpleGrantedAuthority("ROLE_STUDENT"),
+                new SimpleGrantedAuthority("enrollment:read"));
+
+        var courses = get("/api/v1/courses").param("termCode", "BROWSE-ROLLBACK").with(student);
+        mvc.perform(courses).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].courseCode").value("BROWSE-NEW"));
+        catalog.rollback(latest, "synthetic-admin");
+        mvc.perform(courses).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].courseCode").value("BROWSE-OLD"));
+        catalog.rollback(original, "synthetic-admin");
+        mvc.perform(courses).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    private long saveCatalog(CurriculumPlan.Source source, String code) {
+        var course = new CourseCatalogService.Course(code, "Synthetic course", BigDecimal.ONE, "Demo", null);
+        return catalog.save(new CourseCatalogService.ImportRequest("BROWSE-ROLLBACK", source, List.of(course)),
+                "synthetic-admin").batchId();
     }
 }

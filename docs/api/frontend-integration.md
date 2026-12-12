@@ -136,3 +136,4 @@
 学生以 `STUDENT` 角色和 `enrollment:read` 权限调用 `GET /api/v1/terms` 列出可查询的有效学期。学生可以通过 `GET /api/v1/courses?termCode=…&keyword=…&page=1&size=20` 查课程，再通过 `GET /api/v1/teaching-classes?termCode=…&courseCode=…&page=1&size=20` 查班次。这两个列表使用 `items`、`total`、`page` 和 `size` 封装，班次显示配置容量。提交选课须使用班次的 `teachingClassId`，轮次仍会检查资格和容量。
 
 首次选课轮次通过 `GET /api/v1/enrollment/first-rounds?termId=…&limit=20` 查询。后续页面用上页最后一个 `id` 作为 `after`。接口详情见[首次选课批次 OpenAPI](../first-round-batches.yaml)。实时轮次通过 `GET /api/v1/enrollment/realtime-rounds?termCode=…` 查询，可使用 `teachingClassId` 筛选。列表显示开放和截止时间。未生成查询索引的旧快照返回 503，已公布的轮次仍可手动填写。
+- 学生开课查询使用该学期最近的有效目录批次，并纳入独立登记的教学任务。回滚当前批次后，下次查询使用上一有效批次；所有目录批次都已回滚时，仍可查询登记过教学任务的课程。

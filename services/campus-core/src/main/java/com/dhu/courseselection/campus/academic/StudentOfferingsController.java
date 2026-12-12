@@ -27,7 +27,10 @@ class StudentOfferingsController {
                 SELECT e.course_code, e.course_name, e.credits, e.department_name,
                     b.id AS batch_id, 0 AS task_id
                 FROM course_catalog_entry e JOIN course_catalog_batch b ON b.id = e.batch_id
-                WHERE b.term_id = :term
+                WHERE b.id = (
+                    SELECT id FROM course_catalog_batch WHERE term_id = :term AND rolled_back_at IS NULL
+                    ORDER BY id DESC LIMIT 1
+                )
                 UNION ALL
                 SELECT c.code, t.course_name_snapshot, NULL, d.name, 0, t.id
                 FROM teaching_task t JOIN course c ON c.id = t.course_id
