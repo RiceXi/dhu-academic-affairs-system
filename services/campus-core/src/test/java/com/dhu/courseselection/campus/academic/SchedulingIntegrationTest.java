@@ -118,12 +118,16 @@ class SchedulingIntegrationTest {
         var adjusted = data(me(sample, "-teacher", 1).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.revision").value(2))
                 .andExpect(jsonPath("$.data.lessons[0].roomCode").value("ROOM-B"))
-                .andExpect(jsonPath("$.data.changes.added.length()").value(1))
+                .andExpect(jsonPath("$.data.changes.added.length()").value(2))
                 .andExpect(jsonPath("$.data.changes.added[0].roomCode").value("ROOM-B"))
-                .andExpect(jsonPath("$.data.changes.removed.length()").value(1))
+                .andExpect(jsonPath("$.data.changes.added[*].firstPeriod", hasItems(1, 3)))
+                .andExpect(jsonPath("$.data.changes.removed.length()").value(2))
                 .andExpect(jsonPath("$.data.changes.removed[0].roomCode").value("ROOM-A")));
         assertThat(data(me(sample, "-student", 1).andExpect(status().isOk()))).isEqualTo(adjusted);
         me(sample, "-other", 1).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.changes.added").isEmpty())
+                .andExpect(jsonPath("$.data.changes.removed").isEmpty());
+        me(sample, "-teacher", 2).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.changes.added").isEmpty())
                 .andExpect(jsonPath("$.data.changes.removed").isEmpty());
         assertThat(jdbc.sql("SELECT COUNT(*) FROM schedule_publish_log WHERE term_id = :term")
