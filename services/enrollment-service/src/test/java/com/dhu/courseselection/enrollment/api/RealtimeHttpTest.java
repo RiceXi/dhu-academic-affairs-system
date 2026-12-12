@@ -64,6 +64,28 @@ class RealtimeHttpTest {
     }
 
     @Test
+    void protectsRoundDirectoryAndKeepsExactRoundAndClassIdentifiers() throws Exception {
+        String path = BASE + "/realtime-rounds";
+        long classId = 9007199254740993L;
+        long roundId = 9007199254740995L;
+        mvc.perform(get(path).param("termCode", "SYNTHETIC")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).param("termCode", "SYNTHETIC")
+                        .header("Authorization", bearer("ROLE_ADMIN", "enrollment:read")))
+                .andExpect(status().isForbidden());
+        String auth = bearer("ROLE_STUDENT", "enrollment:read");
+        mvc.perform(get(path).param("termCode", "SYNTHETIC").param("teachingClassId", "0")
+                        .header("Authorization", auth))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(ledger);
+        when(ledger.rounds("SYNTHETIC", classId)).thenReturn(List.of(new RealtimeLedger.RoundWindow(
+                roundId, "SECOND", Instant.parse("2026-09-01T00:00:00Z"), Instant.parse("2026-10-01T00:00:00Z"))));
+        mvc.perform(get(path).param("termCode", "SYNTHETIC").param("teachingClassId", Long.toString(classId))
+                        .header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value(roundId))
+                .andExpect(jsonPath("$.data[0].phase").value("SECOND"));
+    }
+
+    @Test
     void acceptsOnlyAfterBrokerAcknowledges() throws Exception {
         when(ledger.reserve("demo", "REGISTER", 3, "4", "demo-key")).thenReturn(EVENT);
         doThrow(new RealtimeException("UNAVAILABLE")).doNothing().when(delivery).publish(EVENT);
