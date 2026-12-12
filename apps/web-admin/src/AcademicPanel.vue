@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import AdminIdentity from "./AdminIdentity.vue";
 import AcademicWorkflows from "./AcademicWorkflows.vue";
 import CatalogImportPanel from "./CatalogImportPanel.vue";
+import AcademicExtras from "./AcademicExtras.vue";
 import { AdminError, integer, json, readJson } from "./adminApi";
 import type { Id } from "./adminApi";
 
@@ -49,13 +50,16 @@ const authorities = ref<string[]>([]);
 const tab = ref("reference");
 const parentIdInput = ref("");
 const academicWrite = computed(() => authorities.value.includes("academic:write"));
+const academicRead = computed(() => authorities.value.includes("academic:read"));
 const canReadUsers = computed(() => authorities.value.includes("identity:read"));
 const canWriteUsers = computed(() => authorities.value.includes("identity:write"));
 const tabs = computed(() => [
   ...(academicWrite.value ? [
     { key: "reference", label: "基础数据" }, { key: "curriculum", label: "培养方案与先修" },
-    { key: "teaching", label: "教学任务" }, { key: "schedule", label: "排课发布" }, { key: "import", label: "导入控制台" }
+    { key: "teaching", label: "教学任务" }, { key: "schedule", label: "排课发布" }, { key: "import", label: "导入控制台" },
+    { key: "notices", label: "发布公告" }
   ] : []),
+  ...(academicRead.value ? [{ key: "statistics", label: "教务统计" }] : []),
   ...(canReadUsers.value ? [{ key: "identity", label: "用户和角色" }] : [])
 ]);
 const username = ref("");
@@ -72,25 +76,40 @@ const page = ref<Page>({ items: [], total: 0, page: 1, size: 20 });
 const editing = ref<AcademicRecord | null>(null);
 const form = ref<ResourceFields | null>(null);
 
-async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+async function authorizedResponse(url: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   if (options.body) headers.set("Content-Type", "application/json");
   if (token.value) headers.set("Authorization", "Bearer " + token.value);
 
   const response = await fetch(url, { ...options, headers, signal: AbortSignal.timeout(15000) });
-  const raw = await response.text();
-  let body: { code?: string; message?: string; traceId?: string; data?: T } | undefined;
-  try { body = readJson(raw) as typeof body; } catch { /* A gateway can return a non-JSON response. */ }
   if (response.status === 401 && token.value) {
     resetSession();
     throw new Error("登录已失效，请重新登录。");
   }
+  return response;
+}
+
+async function jsonResponse<T>(response: Response): Promise<T> {
+  const raw = await response.text();
+  let body: { code?: string; message?: string; traceId?: string; data?: T } | undefined;
+  try { body = readJson(raw) as typeof body; } catch { /* A gateway can return a non-JSON response. */ }
   if (!response.ok || body?.code !== "OK") {
     const message = body?.message ?? (response.status === 413
       ? "请求体超过网关限制，请拆分批次。" : `请求失败（HTTP ${response.status}）`);
     throw new AdminError(response.status, body?.traceId ? `${message}（追踪号 ${body.traceId}）` : message, body?.data);
   }
   return body.data as T;
+}
+
+async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  return jsonResponse<T>(await authorizedResponse(url, options));
+}
+
+async function downloadCsv(url: string): Promise<Blob> {
+  const response = await authorizedResponse(url);
+  if (!response.ok) await jsonResponse(response);
+  if (!response.headers.get("Content-Type")?.startsWith("text/csv")) throw new Error("服务器未返回 CSV 文件。");
+  return response.blob();
 }
 
 async function run(action: () => Promise<void>) {
@@ -221,6 +240,8 @@ function save() {
       <p v-if="!tabs.length">当前管理账号暂无模块权限。</p>
       <AdminIdentity v-if="tab === 'identity' && canReadUsers" :request="request" :can-write="canWriteUsers" />
       <CatalogImportPanel v-else-if="tab === 'import' && academicWrite" :request="request" />
+      <AcademicExtras v-else-if="(tab === 'notices' && academicWrite) || (tab === 'statistics' && academicRead)"
+        :key="tab" :mode="tab" :request="request" :download-csv="downloadCsv" />
       <AcademicWorkflows v-else-if="academicWrite && (tab === 'curriculum' || tab === 'teaching' || tab === 'schedule')"
         :key="tab" :mode="tab" :request="request" />
       <template v-else-if="academicWrite">

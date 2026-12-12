@@ -136,4 +136,11 @@
 学生以 `STUDENT` 角色和 `enrollment:read` 权限调用 `GET /api/v1/terms` 列出可查询的有效学期。学生可以通过 `GET /api/v1/courses?termCode=…&keyword=…&page=1&size=20` 查课程，再通过 `GET /api/v1/teaching-classes?termCode=…&courseCode=…&page=1&size=20` 查班次。这两个列表使用 `items`、`total`、`page` 和 `size` 封装，班次显示配置容量。提交选课须使用班次的 `teachingClassId`，轮次仍会检查资格和容量。
 
 首次选课轮次通过 `GET /api/v1/enrollment/first-rounds?termId=…&limit=20` 查询。后续页面用上页最后一个 `id` 作为 `after`。接口详情见[首次选课批次 OpenAPI](../first-round-batches.yaml)。实时轮次通过 `GET /api/v1/enrollment/realtime-rounds?termCode=…` 查询，可使用 `teachingClassId` 筛选。列表显示开放和截止时间。未生成查询索引的旧快照返回 503，已公布的轮次仍可手动填写。
-- 学生开课查询使用该学期最近的有效目录批次，并纳入独立登记的教学任务。回滚当前批次后，下次查询使用上一有效批次；所有目录批次都已回滚时，仍可查询登记过教学任务的课程。
+学生开课查询使用该学期最近的有效目录批次，并纳入独立登记的教学任务。回滚当前批次后，下次查询使用上一有效批次；所有目录批次都已回滚时，仍可查询登记过教学任务的课程。
+
+## 教务公告、教材意向和统计
+
+- 管理员通过 `POST /api/v1/admin/academic/notices` 发布学期公告，需要 `academic:write`。发送 `termCode`、`requestId`（UUID）、`title`、`body`。同学期复用编号和相同内容返回原公告，内容不同返回 409。学生和教师通过 `GET /api/v1/notices?page=1` 查询，可选 `termCode` 过滤。正文按纯文本展示。
+- `GET /api/v1/textbooks/me?termCode=…` 查询本人在目标学期已确认选课的教学班。响应含 `teachingClassId` 和 `wantsTextbook`（布尔值，未登记为空）。`PUT /api/v1/textbooks/me/{classId}` 接收 `{ "wantsTextbook": true }` 或 `false`。接口只能由有 `enrollment:read` 的学生对本人已确认的教学班使用。调用已确认选课接口失败时返回 503。
+- 管理员使用 `GET /api/v1/admin/academic/statistics?termCode=…&page=1` 查询课程汇总。需要 `academic:read`。汇总包含班数、配置容量、全部班次均填写时的导入人数、教材请求登记数。教材登记统计包含已退课的历史登记。实时查询使用 `GET /api/v1/admin/enrollment/classes/{classId}/capacity`，返回实时服务持久化的容量、占用、余量、确认人数和待释放席位。
+- `GET /api/v1/admin/academic/statistics/export?termCode=…` 导出同一统计口径的学期汇总 CSV，使用 UTF‑8 BOM。CSV 没有学生粒度字段。公告与统计列表均按一页 20 条返回。前端保持 `int64` 编号精度。
