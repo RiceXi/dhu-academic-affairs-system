@@ -2,6 +2,7 @@ package com.dhu.courseselection.enrollment.selection;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -11,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-final class JdbcFirstRoundStore implements IntentStore, FirstRoundLookup {
+final class JdbcFirstRoundStore implements IntentStore, FirstRoundLookup, FirstRoundDirectory {
     private final JdbcTemplate sql;
     private final TransactionTemplate tx;
     private final Clock clock;
@@ -34,6 +35,16 @@ final class JdbcFirstRoundStore implements IntentStore, FirstRoundLookup {
                 (row, n) -> new FirstRound(roundId, row.getLong("term_id"), row.getLong("rule_version"),
                         Instant.ofEpochMilli(row.getLong("opens_ms")), Instant.ofEpochMilli(row.getLong("closes_ms"))),
                 roundId).stream().findFirst();
+    }
+
+    @Override
+    public List<FirstRound> list(long termId, long after, int limit) {
+        return sql.query("""
+                SELECT round_id, term_id, rule_version, opens_ms, closes_ms FROM fr_round
+                WHERE term_id = ? AND round_id > ? ORDER BY round_id LIMIT ?
+                """, (row, index) -> new FirstRound(row.getLong("round_id"), row.getLong("term_id"),
+                row.getLong("rule_version"), Instant.ofEpochMilli(row.getLong("opens_ms")),
+                Instant.ofEpochMilli(row.getLong("closes_ms"))), termId, after, limit);
     }
 
     @Override

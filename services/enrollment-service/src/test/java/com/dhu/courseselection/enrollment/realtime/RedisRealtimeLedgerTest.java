@@ -365,6 +365,30 @@ class RedisRealtimeLedgerTest {
     }
 
     @Test
+    void roundDirectoryOnlyReadsPublishedRoundsForTheRequestedTermAndClass() {
+        fails("UNAVAILABLE", () -> ledger.rounds("synthetic", null));
+        assertThat(ledger.rounds("other-term", null)).isEmpty();
+
+        redis.delete("dhu:rt:active");
+        String next = "round-directory-fixture";
+        String staged = "dhu:rt:v:" + next + ":";
+        stageFixture(next);
+        long exactRoundId = 9007199254740993L;
+        assertThat(redis.copy(staged + "round:1", staged + "round:" + exactRoundId, false)).isTrue();
+        redis.opsForSet().add(staged + "classes:" + exactRoundId, "22");
+        redis.opsForHash().put(staged + "manifest", "initialEntries", "99");
+        seal(next);
+        assertThat(validateCutover("", next)).isEqualTo("VERIFIED");
+        fails("UNAVAILABLE", () -> ledger.rounds("synthetic", null));
+        assertThat(publish("", next)).isEqualTo("OK");
+
+        assertThat(ledger.rounds("synthetic", 22L)).extracting(RealtimeLedger.RoundWindow::id)
+                .containsExactly(1L, exactRoundId);
+        assertThat(ledger.rounds("synthetic", 21L)).extracting(RealtimeLedger.RoundWindow::id).containsExactly(1L);
+        assertThat(ledger.rounds("synthetic", 23L)).isEmpty();
+    }
+
+    @Test
     void firstSnapshotChecksSourceInventoryAndRoundConfiguration() {
         redis.delete("dhu:rt:active");
         stageFixture("partial");

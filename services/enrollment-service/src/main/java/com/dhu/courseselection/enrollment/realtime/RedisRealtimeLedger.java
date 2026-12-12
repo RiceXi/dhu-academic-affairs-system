@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +27,7 @@ public class RedisRealtimeLedger implements RealtimeLedger {
     private static final DefaultRedisScript<String> READ = script("read");
     private static final DefaultRedisScript<String> REPAIR = script("repair-capacity");
     private static final TypeReference<List<Reservation>> EVENTS = new TypeReference<>() {};
+    private static final TypeReference<List<StoredRound>> ROUNDS = new TypeReference<>() {};
 
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
@@ -61,6 +64,24 @@ public class RedisRealtimeLedger implements RealtimeLedger {
             throw new RealtimeException("UNAVAILABLE");
         }
     }
+
+    @Override
+    public List<RoundWindow> rounds(String termCode, Long teachingClassId) {
+        String result = run(READ, "round-directory", termCode, teachingClassId == null ? "" : teachingClassId.toString());
+        if (!result.startsWith("[")) throw new RealtimeException(result);
+        try {
+            return json.readValue(result, ROUNDS).stream()
+                    .map(row -> new RoundWindow(Long.parseLong(row.id()), row.phase(),
+                            Instant.ofEpochMilli(Long.parseLong(row.opensMs())),
+                            Instant.ofEpochMilli(Long.parseLong(row.closesMs()))))
+                    .sorted(Comparator.comparing(RoundWindow::opensAt).thenComparingLong(RoundWindow::id))
+                    .toList();
+        } catch (JsonProcessingException | NumberFormatException ex) {
+            throw new RealtimeException("UNAVAILABLE");
+        }
+    }
+
+    private record StoredRound(String id, String phase, String opensMs, String closesMs) {}
 
     @Override
     public void published(Reservation event) {

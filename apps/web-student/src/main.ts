@@ -4,6 +4,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import App from "./App.vue";
 import StudentLogin from "./StudentLogin.vue";
 import StudentRead from "./StudentRead.vue";
+import StudentCatalog from "./StudentCatalog.vue";
 import EnrollmentPage from "./EnrollmentPage.vue";
 import { useSession } from "./session";
 import "./styles.css";
@@ -17,8 +18,9 @@ const router = createRouter({
     { path: "/", component: { render: () => h("section", { class: "panel" }, [
       h("h2", "教务服务"),
       h("p", "可查看培养方案、办理选退课及查询周课表。"),
-      h("p", "学期、轮次与教学班编号目前按教务通知填写。学生目录和轮次查询接口尚未开放。")
+      h("p", "从开课查询选择教学班，选课轮次请以教务公布为准。")
     ]) } },
+    { path: "/catalog", component: StudentCatalog, meta: { catalog: true } },
     { path: "/curriculum", component: StudentRead, props: { kind: "curriculum" }, meta: { student: true } },
     { path: "/first-round", component: EnrollmentPage, props: { mode: "first" }, meta: { student: true } },
     { path: "/realtime", component: EnrollmentPage, props: { mode: "realtime" }, meta: { student: true } },
@@ -32,6 +34,7 @@ const router = createRouter({
 router.beforeEach(to => {
   if (to.path === "/login") return session.user ? "/" : true;
   if (!session.user) return "/login";
+  if (to.meta.catalog && !session.has("ROLE_STUDENT", "enrollment:read")) return "/forbidden";
   if (to.meta.student && !session.has("ROLE_STUDENT")) return "/forbidden";
   if (to.meta.timetable && !session.has("ROLE_STUDENT") && !session.has("ROLE_TEACHER")) return "/forbidden";
   return true;
