@@ -11,6 +11,7 @@ import com.dhu.courseselection.enrollment.realtime.events.RealtimeDelivery;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
 import java.util.regex.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnProperty(name = "enrollment.realtime.enabled", havingValue = "true")
 public class RealtimeController {
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9._-]{1,128}");
+    private static final Pattern TERM_CODE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,39}");
     private final RealtimeLedger ledger;
     private final RealtimeDelivery delivery;
 
@@ -69,6 +71,13 @@ public class RealtimeController {
         }
         return ResponseEntity.accepted().location(URI.create("/api/v1/enrollment/requests/" + result.requestId()))
                 .body(success(Receipt.of(result, status)));
+    }
+
+    @GetMapping("/realtime-rounds")
+    ApiResponse<List<RealtimeLedger.RoundWindow>> rounds(@RequestParam String termCode,
+            @RequestParam(required = false) Long teachingClassId) {
+        if (!TERM_CODE.matcher(termCode).matches() || (teachingClassId != null && teachingClassId <= 0)) throw invalid();
+        return success(ledger.rounds(termCode, teachingClassId));
     }
 
     @GetMapping("/requests/{requestId}")

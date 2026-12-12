@@ -9,6 +9,7 @@ if redis.call('SCARD', root .. 'unsettled') ~= 0 or redis.call('ZCARD', root .. 
 local old, new = root .. 'v:' .. expected .. ':', root .. 'v:' .. target .. ':'
 if redis.call('GET', new .. 'ready') ~= '1' or redis.call('EXISTS', new .. 'published') == 1 then return 'NOT_STAGED' end
 local state, work, seen = new .. 'cutover', new .. 'cutover-keys', new .. 'cutover-seen'
+local roundDirectory = new .. 'round-directory'
 local revision = initial and '0' or (redis.call('GET', old .. 'revision') or '0')
 local proof = redis.call('HMGET', state, 'format', 'source', 'revision', 'status')
 if proof[1] ~= '2' or proof[2] ~= expected or proof[3] ~= revision then
@@ -16,7 +17,7 @@ if proof[1] ~= '2' or proof[2] ~= expected or proof[3] ~= revision then
     if not manifest[1] or #manifest[1] ~= 64 or not manifest[1]:match('^%x+$')
             or not manifest[2] or manifest[2] == '' or not manifest[3] or manifest[3] == '' then return 'NO_MANIFEST' end
     if not initial and redis.call('HGET', old .. 'manifest', 'term') ~= manifest[3] then return 'MISMATCH' end
-    redis.call('UNLINK', state, work, seen)
+    redis.call('UNLINK', state, work, seen, roundDirectory)
     redis.call('HSET', state, 'format', '2', 'source', expected, 'revision', revision, 'status', 'CHECKING',
         'side', initial and 'new' or 'old', 'cursor', '0')
 elseif proof[4] ~= 'CHECKING' then return proof[4] end
@@ -24,6 +25,7 @@ elseif proof[4] ~= 'CHECKING' then return proof[4] end
 local function finish(status)
     redis.call('UNLINK', work, seen)
     redis.call('HSET', state, 'status', status)
+    if status ~= 'VERIFIED' then redis.call('UNLINK', roundDirectory) end
     return status
 end
 
@@ -38,7 +40,7 @@ local kinds = {available='hash', round='hash', classes='set', class='hash', allo
     active='hash', occupied='hash', enrollment='hash', wait='hash', releases='zset'}
 local lengths = {hash='HLEN', set='SCARD', zset='ZCARD'}
 local scans = {hash='HSCAN', set='SSCAN', zset='ZSCAN'}
-local control = {ready=true, manifest=true, cutover=true, ['cutover-keys']=true, ['cutover-seen']=true}
+local control = {ready=true, manifest=true, cutover=true, ['cutover-keys']=true, ['cutover-seen']=true, ['round-directory']=true}
 local side = redis.call('HGET', state, 'side')
 local source = side == 'old' and old or new
 
@@ -165,6 +167,7 @@ if side == 'new' then
             if not initial and size ~= redis.call(lengths[kind], old .. suffix) then return false end
             -- SCAN may return a key more than once. Count the independent opening inventory only once per key.
             if initial and redis.call('SADD', seen, suffix) == 1 then redis.call('HINCRBY', state, 'entries', size) end
+            if family == 'round' then redis.call('SADD', roundDirectory, owner) end
             if family == 'round' or family == 'student' then redis.call('HSET', state, family, '1') end
         end
         local page = redis.call(scans[kind], key, cursor, 'COUNT', 100)

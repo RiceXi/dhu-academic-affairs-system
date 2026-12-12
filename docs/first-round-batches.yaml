@@ -6,6 +6,49 @@ info:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/enrollment/first-rounds:
+    get:
+      operationId: listStudentFirstRounds
+      summary: 按学期列出第一次选课轮次
+      description: 需要 STUDENT 角色和 enrollment:read 权限，并启用首次选课服务。按轮次 ID 升序返回。
+      parameters:
+        - name: termId
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: after
+          in: query
+          description: 上一页最后一条的轮次 ID。
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 成功。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, termId, ruleVersion, opensAt, closesAt]
+                          properties:
+                            id: { type: integer, format: int64, minimum: 1 }
+                            termId: { type: integer, format: int64, minimum: 1 }
+                            ruleVersion: { type: integer, format: int64, minimum: 1 }
+                            opensAt: { type: string, format: date-time }
+                            closesAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/v1/admin/enrollment/first-rounds/{roundId}/draw:
     post:
       operationId: drawFirstRound

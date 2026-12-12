@@ -45,6 +45,14 @@ class JdbcFirstRoundStoreTest {
     }
 
     @Test
+    void directoryPaginatesRealRoundsForTheRequestedTerm() {
+        var store = storeAt(now);
+        assertThat(store.list(1, roundId - 1, 1)).containsExactly(new FirstRound(roundId, 1, 8, now, cutoff));
+        assertThat(store.list(1, roundId, 100)).noneMatch(round -> round.id() <= roundId);
+        assertThat(store.list(roundId, 0, 100)).isEmpty();
+    }
+
+    @Test
     void concurrentDuplicatesHaveOneDurableReceipt() throws Exception {
         var store = storeAt(now);
         assertThat(store.find(roundId)).contains(new FirstRound(roundId, 1, 8, now, cutoff));

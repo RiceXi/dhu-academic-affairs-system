@@ -514,6 +514,7 @@ ON DUPLICATE KEY UPDATE can_register=VALUES(can_register), can_withdraw=VALUES(c
             f"cutoff demo-synthetic sourceSha256 {empty_hash} initialEntries 8",
             f"HSET {snapshot_prefix}round:{ROUND_ID} phase SECOND opens 0 "
             "closes 4102444800000 withdraw DIRECT waitlist 1 rateLimit 60",
+            f"SADD {snapshot_prefix}round-directory {ROUND_ID}",
             f"SADD {snapshot_prefix}classes:{ROUND_ID} {teaching_class_id}",
             f"HSET {snapshot_prefix}class:{teaching_class_id} "
             f"cost 300 tokens {COURSE_CODE}",
