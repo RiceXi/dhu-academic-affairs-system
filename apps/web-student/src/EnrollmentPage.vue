@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { errorMessage, RequestError } from "./api";
 import { useSession } from "./session";
@@ -32,6 +32,11 @@ interface Receipt { requestId: string; teachingClassId: number | bigint; status:
 const intent = ref<Intent>();
 const result = ref<Result>();
 const receipt = ref<Receipt>();
+watch(round, () => {
+  if (props.mode !== "first") return;
+  intent.value = undefined;
+  result.value = undefined;
+});
 const pendingKeys = new Map<string, string>();
 const statusLabels: Record<string, string> = {
   ACCEPTED: "已受理，等待确认", PROCESSING: "处理中", CONFIRMED: "已确认",
@@ -112,7 +117,6 @@ function submitIntent() {
 }
 function readResults() {
   return run(async () => {
-    result.value = undefined;
     result.value = (await session.api<Result>(`${root}/first-rounds/${positive(round.value, "轮次编号")}/results`)).data;
   });
 }
@@ -223,7 +227,7 @@ function membership() {
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="notice">{{ notice }}</p>
       <template v-if="intent">
-        <strong>志愿已提交，等待结果发布</strong>
+        <strong>{{ result?.published ? "志愿已提交" : "志愿已提交，等待结果发布" }}</strong>
         <p>轮次 {{ intent.roundId }} · 教学班 {{ intent.teachingClassId }} · 规则版本 {{ intent.ruleVersion }} · 首次受理 {{ intent.submittedAt }}</p>
       </template>
       <template v-if="result">
