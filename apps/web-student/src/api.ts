@@ -11,9 +11,17 @@ export function parseJson(text: string) {
 }
 
 export class RequestError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string,
-    readonly traceId = "", readonly data?: unknown) {
+  readonly status: number;
+  readonly code: string;
+  readonly traceId: string;
+  readonly data?: unknown;
+
+  constructor(status: number, code: string, message: string, traceId = "", data?: unknown) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.traceId = traceId;
+    this.data = data;
   }
 }
 
