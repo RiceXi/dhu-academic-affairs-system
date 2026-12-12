@@ -1,6 +1,14 @@
 import { parse, parseNumberAndBigInt, stringify } from "lossless-json";
 
-export { parse as parseJson, stringify as formatJson };
+export { stringify as formatJson };
+
+export function parseJson(text: string) {
+  return parse(text, null, value => {
+    const exact = parseNumberAndBigInt(value);
+    const numeric = Number(exact);
+    return typeof exact === "bigint" && Number.isSafeInteger(numeric) ? numeric : exact;
+  });
+}
 
 export class RequestError extends Error {
   constructor(readonly status: number, readonly code: string, message: string,
@@ -28,7 +36,7 @@ export async function request<T>(path: string, options: RequestOptions = {}, tok
   }
   let envelope: Envelope<T> | undefined;
   try {
-    envelope = parse(raw, null, parseNumberAndBigInt) as Envelope<T>;
+    envelope = parseJson(raw) as Envelope<T>;
   } catch {
     // Gateways can reply without a JSON envelope.
   }
