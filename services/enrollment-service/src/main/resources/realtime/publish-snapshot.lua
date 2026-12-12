@@ -14,7 +14,7 @@ if not manifest[1] or #manifest[1] ~= 64 or not string.match(manifest[1], '^%x+$
 if redis.call('SCARD', root .. 'unsettled') ~= 0 or redis.call('ZCARD', root .. 'holds') ~= 0 then return 'BUSY' end
 local revision = expected == '' and '0' or (redis.call('GET', root .. 'v:' .. expected .. ':revision') or '0')
 local proof = redis.call('HMGET', p .. 'cutover', 'format', 'source', 'revision', 'status')
-if proof[1] ~= '2' or proof[2] ~= expected or proof[3] ~= revision or proof[4] ~= 'VERIFIED' then return 'NOT_VERIFIED' end
+if proof[1] ~= '3' or proof[2] ~= expected or proof[3] ~= revision or proof[4] ~= 'VERIFIED' then return 'NOT_VERIFIED' end
 redis.call('SET', p .. 'published', '1')
 redis.call('SET', root .. 'active', next)
 redis.call('DEL', root .. 'admissions-paused')

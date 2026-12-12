@@ -416,6 +416,24 @@ class RedisRealtimeLedgerTest {
         assertThat(validateCutover(old, "rebuilt")).isEqualTo("MISMATCH");
     }
 
+    @Test
+    void legacyVerifiedProofMustRebuildTheRoundDirectoryBeforePublish() {
+        String old = redis.opsForValue().get("dhu:rt:active");
+        String next = "legacy-verified";
+        String staged = "dhu:rt:v:" + next + ":";
+        stageFixture(next);
+        seal(next);
+        redis.opsForValue().set("dhu:rt:admissions-paused", "1");
+        redis.opsForHash().putAll(staged + "cutover", java.util.Map.of(
+                "format", "2", "source", old, "revision", "0", "status", "VERIFIED"));
+
+        assertThat(publish(old, next)).isEqualTo("NOT_VERIFIED");
+        assertThat(redis.hasKey(staged + "round-directory")).isFalse();
+        assertThat(validateCutover(old, next)).isEqualTo("VERIFIED");
+        assertThat(redis.opsForSet().isMember(staged + "round-directory", "1")).isTrue();
+        assertThat(publish(old, next)).isEqualTo("OK");
+    }
+
     void stageFixture(String version) {
         String target = "dhu:rt:v:" + version + ":";
         for (String suffix : List.of("manifest", "round:1", "classes:1", "class:21", "class:22",

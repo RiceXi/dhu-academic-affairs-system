@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import { errorMessage, RequestError } from "./api";
 import { useSession } from "./session";
 import { validId } from "./firstRound";
+import { retainAvailableRound } from "./roundSelection";
 
 const props = defineProps<{ mode: "first" | "realtime" }>();
 const root = "/api/v1/enrollment";
@@ -66,15 +67,21 @@ async function loadRounds() {
     if (!terms.value.length) terms.value = (await session.api<Term[]>("/api/v1/terms")).data;
     termCode.value ||= terms.value[0]?.code ?? "";
     const term = terms.value.find(item => item.code === termCode.value);
-    if (!term) return;
+    if (!term) {
+      round.value = "";
+      return;
+    }
+    let nextRounds: RoundOption[];
     if (props.mode === "first") {
       const query = new URLSearchParams({ termId: String(term.id), limit: "100" });
-      rounds.value = (await session.api<RoundOption[]>(root + "/first-rounds?" + query)).data;
+      nextRounds = (await session.api<RoundOption[]>(root + "/first-rounds?" + query)).data;
     } else {
       const query = new URLSearchParams({ termCode: term.code });
       if (validId(classId.value)) query.set("teachingClassId", classId.value);
-      rounds.value = (await session.api<RoundOption[]>(root + "/realtime-rounds?" + query)).data;
+      nextRounds = (await session.api<RoundOption[]>(root + "/realtime-rounds?" + query)).data;
     }
+    rounds.value = nextRounds;
+    round.value = retainAvailableRound(round.value, nextRounds);
   } catch (failure) {
     roundError.value = errorMessage(failure);
   } finally { loadingRounds.value = false; }

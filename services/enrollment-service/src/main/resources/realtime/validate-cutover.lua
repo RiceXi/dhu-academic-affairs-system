@@ -12,13 +12,13 @@ local state, work, seen = new .. 'cutover', new .. 'cutover-keys', new .. 'cutov
 local roundDirectory = new .. 'round-directory'
 local revision = initial and '0' or (redis.call('GET', old .. 'revision') or '0')
 local proof = redis.call('HMGET', state, 'format', 'source', 'revision', 'status')
-if proof[1] ~= '2' or proof[2] ~= expected or proof[3] ~= revision then
+if proof[1] ~= '3' or proof[2] ~= expected or proof[3] ~= revision then
     local manifest = redis.pcall('HMGET', new .. 'manifest', 'sourceSha256', 'cutoff', 'term')
     if not manifest[1] or #manifest[1] ~= 64 or not manifest[1]:match('^%x+$')
             or not manifest[2] or manifest[2] == '' or not manifest[3] or manifest[3] == '' then return 'NO_MANIFEST' end
     if not initial and redis.call('HGET', old .. 'manifest', 'term') ~= manifest[3] then return 'MISMATCH' end
     redis.call('UNLINK', state, work, seen, roundDirectory)
-    redis.call('HSET', state, 'format', '2', 'source', expected, 'revision', revision, 'status', 'CHECKING',
+    redis.call('HSET', state, 'format', '3', 'source', expected, 'revision', revision, 'status', 'CHECKING',
         'side', initial and 'new' or 'old', 'cursor', '0')
 elseif proof[4] ~= 'CHECKING' then return proof[4] end
 
