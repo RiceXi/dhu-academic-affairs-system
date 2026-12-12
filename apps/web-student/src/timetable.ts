@@ -3,8 +3,8 @@ export interface Lesson {
   courseCode: string;
   courseName: string;
   date: string;
-  firstPeriod: number;
-  lastPeriod: number;
+  firstPeriod: number | bigint;
+  lastPeriod: number | bigint;
   startsAt: string;
   endsAt: string;
   roomCode: string;
@@ -21,7 +21,12 @@ export interface Timetable {
 export const weekDays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 export function layoutWeek(lessons: Lesson[]) {
-  const ordered = [...lessons].sort((a, b) => a.firstPeriod - b.firstPeriod || a.lastPeriod - b.lastPeriod);
+  // The API preserves integer tokens as bigint. Only the bounded period numbers need conversion.
+  const ordered = lessons.map(lesson => ({
+    ...lesson,
+    firstPeriod: Number(lesson.firstPeriod),
+    lastPeriod: Number(lesson.lastPeriod)
+  })).sort((a, b) => a.firstPeriod - b.firstPeriod || a.lastPeriod - b.lastPeriod);
   return weekDays.map((_, day) => {
     const daily = ordered.filter(lesson => (new Date(lesson.date + "T00:00:00Z").getUTCDay() + 6) % 7 === day);
     const laneEnds: number[] = [];

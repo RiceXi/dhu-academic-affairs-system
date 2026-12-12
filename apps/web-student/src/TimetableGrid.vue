@@ -5,7 +5,9 @@ import type { Lesson } from "./timetable";
 
 const props = defineProps<{ lessons: Lesson[] }>();
 const days = computed(() => layoutWeek(props.lessons));
-const periodCount = computed(() => Math.max(1, ...props.lessons.map(lesson => lesson.lastPeriod)));
+const periodCount = computed(() => Math.max(1, ...days.value.flatMap(day =>
+  day.entries.map(entry => entry.lesson.lastPeriod)
+)));
 </script>
 
 <template>
