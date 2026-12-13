@@ -2,6 +2,8 @@
 
 [任务 #18](https://github.com/RiceXi/dhu-academic-affairs-system/issues/18) 的两个场景使用独立轮次、全新数据与独立结果。目标为每个峰值 10,000 RPS 持续 3–5 分钟，写请求 P95 < 300 ms、P99 < 800 ms、意外错误率 < 0.1%，通常 3 秒内可见最终状态。具体口径见[项目开发计划](development-plan.md)。
 
+双应用实例、专用 Nginx、隔离 MySQL/Redis/Kafka 和独立发压机流程见 [T21 独立压测环境](t21-load-lab.md)。
+
 ## 实测结果
 
 **在这台单机上，两个 10,000 RPS、持续 3–5 分钟的目标均未达标。** 1,000 RPS 持续阶已出现每场约 1 万条待确认请求，3 秒可见样本分别仅 1/57、1/45。两场最终共核对 98,689 个唯一事件，Redis 与 MySQL 的 ID 集合完全相同，3,000 次逐班核验均通过。[机器可读结果](../perf/results.json)
