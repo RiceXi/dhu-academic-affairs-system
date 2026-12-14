@@ -4,11 +4,29 @@
 
 ## 浏览器验收
 
-- 已安装依赖后用 `pnpm exec playwright install chromium` 准备浏览器。
-- 在一个终端运行 `pnpm dev:student`。另一个终端运行 `pnpm exec playwright test`，用受控 HTTP 响应测试故障反馈、刷新令牌、重复点击、整数精度和窄屏课表。
-- 用全新的演示数据卷运行 `pnpm demo:up`，然后运行 `python scripts/full-stack-smoke.py --seed-e2e`，初始化一个可选教学班和一个满额班。设置 `$env:E2E_MODE = "demo"` 后运行 `pnpm exec playwright test`。用例经网关使用真实 API，会修改合成学期的教学班容量并发布新的课表版本。学生场景覆盖满额、候补加入和取消、实时选课、退课、原请求状态及课表变化。用 `E2E_BASE_URL` 覆盖网关地址。完整 smoke 仍可在独立的干净演示环境用 `pnpm demo:smoke` 执行。
-- CI 的浏览器任务会启动首次选课的 Compose 扩展，并生成仅供该任务使用的 TLS 证书。管理员浏览器用例先编辑教学班并发布排课，脚本再通过项目原有导入器建立合成轮次和资格快照。浏览器提交志愿并先读取待发布结果。合成轮次截止并冻结后，测试调用抽签和发布接口，再由学生页面确认录取并检查等待提示已清除。批次发布和复核见 [首次录取与发布](first-round-allocation.md)。
-- 浏览器测试与 Redis、Kafka、MySQL 故障演练应分别记录证据。
+启动前记录 `git rev-parse HEAD`，确认项目使用新的合成数据卷。用 `pnpm install --frozen-lockfile` 安装依赖，再运行 `pnpm exec playwright install chromium`。
+
+| 套件 | 启动与运行 | 覆盖 |
+| --- | --- | --- |
+| 学生端受控 HTTP | 一个终端运行 `pnpm dev:student`，另一个运行 `pnpm exec playwright test` | 401 刷新、403、404 后重试、409、422、429、503、重复点击与幂等键、请求状态、窄屏与空周 |
+| 教务端受控 HTTP | 一个终端运行 `pnpm dev:admin`，另一个设置 `$env:E2E_MODE = 'admin'` 后运行 `pnpm exec playwright test` | 基础数据空态、网关 HTML 413、会话过期、窄屏。使用 5174 端口 |
+| 全栈浏览器 | 按下文顺序启动和播种，设置 `$env:E2E_MODE = 'demo'` | 使用 Nginx、MySQL、Redis 与 Kafka，经真实 HTTP API 复验教务发布、学生两轮、候补、退课、课表及目录回滚 |
+
+可用 `E2E_BASE_URL` 指向同一次验收的本地端口。切换套件时重新设置或清除 `E2E_MODE` 和 `E2E_BASE_URL`。受控响应的页面结果与真实全栈结果分开记录。
+
+### 全栈运行顺序
+
+1. 运行 `pnpm demo:up`。用[工作流的首轮叠加步骤](../.github/workflows/full-stack-smoke.yml)生成仅供本次使用的内部 TLS 证书和导入凭证，启动 `docker-compose.first-round-e2e.yml` 并重启 `edge`。保留同一个 `COMPOSE_PROJECT_NAME`。临时凭证只放本地环境，证据仅保存测试结果。
+2. 运行 `python scripts/full-stack-smoke.py --seed-e2e`。初始数据包含有余量班 `000001` 和满额班 `000002`。
+3. 在 `E2E_MODE=demo` 下运行 `pnpm exec playwright test --grep 'edits demo prerequisites'`，先完成管理员浏览器排课和发布。失败时检查阻断原因，再准备首轮数据。
+4. 运行 `python scripts/full-stack-smoke.py --first-round-env <合成轮次文件>`，把文件里的 `E2E_FIRST_ROUND_ID` 和 `E2E_FIRST_ROUND_CLASS_ID` 导出到 Playwright 所在终端，立即运行 `pnpm exec playwright test --grep-invert "edits demo prerequisites"`。只准备首轮时可用 `--grep "submits a first-round intent"` 单独复验该用例。首轮到期后，以新的合成环境重跑。
+5. 记录通过、失败、跳过数量。首轮缺少夹具时会跳过，记录为待复验。测试期间保持 `demo:smoke` 停止，避免重建正在验证的实时选课状态。
+
+### 保存证据
+
+在合成环境设置 `$env:E2E_CAPTURE = '1'` 后运行 Playwright。套件会保存教务周课表、学生窄屏课表或空周以及教务 413 画面。建议将两次全栈运行写到不同 `--output` 目录，避免 Playwright 清除上次输出。另存文本报告或 `--reporter=json` 输出，在记录中写明 SHA、环境、套件、跳过项与可复验命令。
+
+画面仅录业务页面。分享前检查截图、录屏和报告，排除登录输入、请求头、Cookie、内部地址及真实档案。演示材料只引用审核过的记录，原始日志留在隔离环境中。
 
 ## 故障注入
 

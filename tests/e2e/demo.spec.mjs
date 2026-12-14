@@ -20,8 +20,13 @@ async function adminHeaders(request) {
   return { Authorization: "Bearer " + (await response.json()).data.accessToken };
 }
 
-test("edits demo prerequisites and a teaching class, then checks and publishes a schedule", async ({ page }) => {
+test("edits demo prerequisites and a teaching class, then checks and publishes a schedule", async ({ page }, testInfo) => {
   await login(page, "ADMIN");
+  const terms = page.getByRole("region", { name: "学期数据表" });
+  await expect(terms.getByRole("row").filter({ hasText: "DEMO-2027-SPRING" })).toBeVisible();
+  await page.getByPlaceholder("精确查询").fill("DEMO-NOT-FOUND");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.getByText("没有匹配的记录。")).toBeVisible();
   await page.getByRole("button", { name: "培养方案与先修" }).click();
   await page.getByLabel("专业代码").fill("DEMO-SE");
   await page.getByLabel("入学年份").fill("2026");
@@ -91,10 +96,20 @@ test("edits demo prerequisites and a teaching class, then checks and publishes a
   const publishedClasses = page.getByRole("region", { name: "教务周课表" })
     .getByRole("listitem").filter({ hasText: "DEMO-ROOM-A" });
   await expect(publishedClasses).toHaveCount(2);
+  if (process.env.E2E_CAPTURE === "1") {
+    await page.screenshot({ path: testInfo.outputPath("admin-published-week.png"), fullPage: true, animations: "disabled" });
+  }
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     expect(await page.locator("body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
   }
+  const week = page.getByRole("region", { name: "教务周课表" });
+  await week.getByLabel("课程代码（选填）").fill("DEMO-NOT-FOUND");
+  await week.getByRole("button", { name: "查询周课表" }).click();
+  await expect(week.getByText("本周没有符合条件的课程安排。")).toBeVisible();
+  await page.getByLabel("学期代码").fill("DEMO-NOT-FOUND");
+  await week.getByRole("button", { name: "查询周课表" }).click();
+  await expect(week.getByRole("alert")).toHaveText("该学期暂无已发布课表。");
 });
 
 
@@ -125,7 +140,7 @@ async function readTimetable(page) {
   await page.getByRole("button", { name: "查询", exact: true }).click();
 }
 
-test("uses the live catalog, waitlist, registration, withdrawal and timetable as a student", async ({ page }) => {
+test("uses the live catalog, waitlist, registration, withdrawal and timetable as a student", async ({ page }, testInfo) => {
   await login(page, "STUDENT");
   await page.getByRole("link", { name: "培养方案" }).click();
   await expect(page.getByText("已发布版本 DEMO-E2E-V2")).toBeVisible();
@@ -149,6 +164,11 @@ test("uses the live catalog, waitlist, registration, withdrawal and timetable as
   const enrollmentId = await enrollment.inputValue();
   await readTimetable(page);
   await expect(page.getByText("Enterprise Java Practice", { exact: true })).toBeVisible();
+  if (process.env.E2E_CAPTURE === "1") {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: testInfo.outputPath("student-confirmed-week.png"), fullPage: true, animations: "disabled" });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
 
   await chooseSection(page, "000001");
   await enrollment.fill(enrollmentId);

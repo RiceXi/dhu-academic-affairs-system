@@ -167,17 +167,28 @@ jobs:
         if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e')
         env:
           E2E_MODE: demo
+          E2E_CAPTURE: "1"
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
           first_round_env="$RUNNER_TEMP/first-round.env"
           python3 scripts/full-stack-smoke.py --seed-e2e
-          pnpm exec playwright test --grep "edits demo prerequisites"
+          pnpm exec playwright test --grep "edits demo prerequisites" --output "$RUNNER_TEMP/dhu-browser-admin"
           python3 scripts/full-stack-smoke.py --first-round-env "$first_round_env"
           set -a
           source "$first_round_env"
           set +a
-          pnpm exec playwright test --grep-invert "edits demo prerequisites"
+          pnpm exec playwright test --grep-invert "edits demo prerequisites" --output "$RUNNER_TEMP/dhu-browser-student"
+
+      - name: Save verified synthetic browser screenshots
+        if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e') && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-browser-screenshots
+          path: |
+            ${{ runner.temp }}/dhu-browser-admin/**/admin-published-week.png
+            ${{ runner.temp }}/dhu-browser-student/**/student-confirmed-week.png
+          if-no-files-found: ignore
 
       - name: Verify HTTP errors, retries and narrow layout through Playwright
         if: contains(github.event.pull_request.labels.*.name, 'run-browser-e2e') && !cancelled()

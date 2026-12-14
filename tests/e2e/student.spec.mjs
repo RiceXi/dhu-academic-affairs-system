@@ -114,3 +114,28 @@ test("shows request outcomes and wraps a narrow timetable", async ({ page }) => 
     expect(await page.locator("body").evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
   }
 });
+
+test("recovers from a timetable 404 and distinguishes a published empty week", async ({ page }, testInfo) => {
+  await login(page);
+  let attempts = 0;
+  await page.route("**/api/v1/timetables/me?*", route => {
+    if (++attempts === 1) {
+      return route.fulfill({ status: 404, json: { code: "COMMON_404", message: "不存在", data: null } });
+    }
+    return route.fulfill({ json: {
+      code: "OK", data: { termCode: "FIXTURE", week: 1, revision: 1, lessons: [] }
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("link", { name: "周课表" }).click();
+  await page.getByLabel("学期代码").fill("FIXTURE");
+  const query = page.getByRole("button", { name: "查询", exact: true });
+  await query.click();
+  await expect(page.getByRole("alert")).toHaveText("该学期暂无已发布课表。");
+  await query.click();
+  await expect(page.getByText("本周没有课程。")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  if (process.env.E2E_CAPTURE === "1") {
+    await page.screenshot({ path: testInfo.outputPath("student-empty-week.png"), fullPage: true, animations: "disabled" });
+  }
+});
