@@ -3,6 +3,7 @@ package com.dhu.courseselection.enrollment.realtime.events;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.dhu.courseselection.enrollment.realtime.RealtimeLedger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -54,6 +55,8 @@ class RealtimeStackIntegrationTest {
     @Autowired StringRedisTemplate redis;
     @Autowired HikariDataSource source;
     @Autowired RealtimeDelivery delivery;
+    @Autowired RealtimeLedger ledger;
+    @Autowired DeliveryStore store;
     JdbcTemplate sql;
 
     @DynamicPropertySource
@@ -146,6 +149,26 @@ class RealtimeStackIntegrationTest {
         assertThat(number("SELECT occupied FROM rt_class WHERE class_id=?", id)).isEqualTo(occupied);
         assertThat(number("SELECT COUNT(*) FROM rt_enrollment WHERE class_id=? AND active=TRUE", id)).isEqualTo(active);
         assertThat(redis.opsForHash().get(PREFIX + "available", Integer.toString(id))).isEqualTo(available);
+    }
+
+    @Test
+    void committedPipelineIsReplaySafeAndDoesNotDoubleChargeCapacity() {
+        addClass(25, "SECOND", "DIRECT");
+        addClass(26, "SECOND", "DIRECT");
+        var reservations = List.of(
+                ledger.reserve("stack-a", "REGISTER", 25, "25", "batch-25"),
+                ledger.reserve("stack-b", "REGISTER", 26, "26", "batch-26"));
+        reservations.forEach(ledger::published);
+        var decisions = store.applyBatch(reservations.stream().map(RealtimeEvent::from).toList());
+        assertThat(decisions).noneMatch(DeliveryStore.Decision::rejected);
+        assertThat(ledger.confirmBatch(reservations)).isTrue();
+        assertThat(ledger.confirmBatch(reservations)).isTrue();
+        store.syncDoneBatch(reservations.stream().map(r -> r.requestId()).toList());
+        for (var r : reservations) {
+            assertThat(number("SELECT COUNT(*) FROM rt_event WHERE event_id=? AND redis_synced=TRUE", r.requestId())).isOne();
+            assertThat(ledger.find(r.student(), r.requestId()).status()).isEqualTo("CONFIRMED");
+            capacity((int) r.teachingClassId(), 1, 1, "0");
+        }
     }
 
     @Test

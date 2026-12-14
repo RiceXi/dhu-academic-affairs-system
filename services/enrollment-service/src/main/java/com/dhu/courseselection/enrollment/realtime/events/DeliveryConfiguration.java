@@ -68,6 +68,8 @@ class DeliveryConfiguration {
             ConsumerFactory<Object,Object> consumers, KafkaTemplate<Object,Object> producer,
             @Value("${enrollment.realtime.topic:enrollment.realtime.v1}") String topic) {
         var factory = listenerFactory(consumers);
+        factory.setBatchListener(true);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.BATCH);
         factory.setCommonErrorHandler(new DefaultErrorHandler((record, cause) -> {
             try {
                 // Advance the source offset only after the broker acknowledges the dead letter.

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -77,6 +78,31 @@ final class DeliveryStore {
         return decide(e,false);
     }
 
+    // Fast path for new events. Any duplicate or invalid row rolls back the chunk; the listener
+    // then uses decide() in order, including its immutable-payload check and repair arbitration.
+    List<Decision> applyBatch(List<RealtimeEvent> batch) {
+        return tx.execute(ignored -> {
+            var parameters = new ArrayList<Object>(batch.size() * 4);
+            for (var event : batch) {
+                parameters.add(event.eventId());
+                parameters.add(event.payload().student());
+                parameters.add(event.traceId());
+                parameters.add(encode(event));
+            }
+            sql.update("INSERT INTO rt_event(event_id,student_id,trace_id,event_json) VALUES "
+                    + String.join(",", Collections.nCopies(batch.size(), "(?,?,?,?)")), parameters.toArray());
+            var decisions = new ArrayList<Decision>(batch.size());
+            for (var event : batch) decisions.add(applyInserted(event));
+            return decisions;
+        });
+    }
+
+    private Decision applyInserted(RealtimeEvent event) {
+        boolean accepted = applyBusiness(event.payload());
+        if (!accepted) sql.update("UPDATE rt_event SET rejected=TRUE WHERE event_id=?",event.eventId());
+        return new Decision(event,!accepted);
+    }
+
     // A verified operator rejection competes for the same event PK as every queued or late delivery.
     Decision decide(RealtimeEvent e, boolean rejectRequested) {
         Decision previous = previousDecision(e);
@@ -86,9 +112,7 @@ final class DeliveryStore {
                 sql.update("INSERT INTO rt_event(event_id,student_id,trace_id,event_json,rejected) VALUES (?,?,?,?,?)",
                         e.eventId(),e.payload().student(),e.traceId(),encode(e),rejectRequested);
                 if (rejectRequested) return new Decision(e,true);
-                boolean accepted = applyBusiness(e.payload());
-                if (!accepted) sql.update("UPDATE rt_event SET rejected=TRUE WHERE event_id=?",e.eventId());
-                return new Decision(e,!accepted);
+                return applyInserted(e);
             });
         } catch (DuplicateKeyException duplicate) {
             Decision winner = previousDecision(e);
@@ -148,13 +172,15 @@ final class DeliveryStore {
     }
 
     private void checkRegistrationRules(Reservation r) {
-        require(count("SELECT COUNT(*) FROM rt_enrollment WHERE student_id=? AND class_id=? AND active=TRUE",r.student(),r.teachingClassId()) == 0);
-        require(count("SELECT COUNT(*) FROM rt_waitlist WHERE student_id=? AND round_id=? AND class_id=?",r.student(),r.roundId(),r.teachingClassId()) == 0);
-        require(count("""
-                SELECT COUNT(*) FROM rt_enrollment e JOIN rt_class_token owned ON owned.class_id=e.class_id
-                JOIN rt_class_token wanted ON wanted.conflict_token=owned.conflict_token
-                WHERE e.student_id=? AND e.active=TRUE AND wanted.class_id=?
-                """,r.student(),r.teachingClassId()) == 0);
+        Boolean conflict = sql.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM rt_enrollment WHERE student_id=? AND class_id=? AND active=TRUE)
+                    OR EXISTS(SELECT 1 FROM rt_waitlist WHERE student_id=? AND round_id=? AND class_id=?)
+                    OR EXISTS(SELECT 1 FROM rt_enrollment e JOIN rt_class_token owned ON owned.class_id=e.class_id
+                        JOIN rt_class_token wanted ON wanted.conflict_token=owned.conflict_token
+                        WHERE e.student_id=? AND e.active=TRUE AND wanted.class_id=?)
+                """, Boolean.class, r.student(), r.teachingClassId(), r.student(), r.roundId(),
+                r.teachingClassId(), r.student(), r.teachingClassId());
+        require(Boolean.FALSE.equals(conflict));
     }
 
     private int count(String query, Object... args) {
@@ -172,6 +198,11 @@ final class DeliveryStore {
     List<Decision> toSync(int limit) {
         return decisions("SELECT event_json,rejected FROM rt_event WHERE redis_synced=FALSE AND sync_after<=? ORDER BY sync_after,committed_at,event_id LIMIT ?",
                 System.currentTimeMillis(),limit);
+    }
+
+    void syncDoneBatch(List<String> ids) {
+        sql.update("UPDATE rt_event SET redis_synced=TRUE WHERE event_id IN ("
+                + String.join(",", Collections.nCopies(ids.size(), "?")) + ")", ids.toArray());
     }
 
     void syncDone(String id) {

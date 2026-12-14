@@ -3,6 +3,10 @@ package com.dhu.courseselection.enrollment.realtime.events;
 import static org.assertj.core.api.Assertions.*;
 
 import com.dhu.courseselection.enrollment.realtime.Reservation;
+import java.util.List;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.kafka.listener.BatchListenerFailedException;
+import org.springframework.kafka.listener.ContainerProperties;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -39,6 +43,135 @@ class DeliveryStoreTest {
     }
 
     int occupied() { return sql.queryForObject("SELECT occupied FROM rt_class WHERE class_id=7", Integer.class); }
+
+    private ConsumerRecord<Object,Object> record(long offset, String json) {
+        return new ConsumerRecord<>("events", 0, offset, "7", json);
+    }
+
+    @Test
+    void writerBatchesOffsetsButDeadLetterRepairStillCommitsOneRecordAtATime() {
+        var config = new DeliveryConfiguration();
+        var writer = config.realtimeConsumer(mock(org.springframework.kafka.core.ConsumerFactory.class), null, "events");
+        var repair = config.realtimeRepairConsumer(mock(org.springframework.kafka.core.ConsumerFactory.class));
+        assertThat(writer.getContainerProperties().getAckMode()).isEqualTo(ContainerProperties.AckMode.BATCH);
+        assertThat(repair.getContainerProperties().getAckMode()).isEqualTo(ContainerProperties.AckMode.RECORD);
+    }
+
+    @Test
+    void failedChunkRollsBackThenOnlyTheGoodPrefixCommitsBeforeTheFailedOffset() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var bad = event("b","S2","REGISTER","b",null);
+        var last = event("c","S1","WITHDRAW","a",null);
+        assertThatThrownBy(() -> store.applyBatch(List.of(first,bad,last))).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isZero();
+        var batch = List.of(record(11,store.encode(first)),record(12,store.encode(bad)),record(13,store.encode(last)));
+        assertThatThrownBy(() -> delivery.consumeBatch(batch)).isInstanceOfSatisfying(
+                BatchListenerFailedException.class, error -> assertThat(error.getIndex()).isOne());
+        assertThat(occupied()).isOne();
+        assertThat(store.find("S1","c")).isNull();
+        verify(ledger).confirmed(first.payload());
+        verify(ledger,never()).confirmed(last.payload());
+        delivery.consumeBatch(List.of(batch.getLast()));
+        assertThat(occupied()).isZero();
+    }
+
+    @Test
+    void committedBatchCanReplayAndPartialRedisFailureRemainsRepairable() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var second = event("b","S2","REGISTER","b",null);
+        sql.update("UPDATE rt_class SET capacity=2");
+        doThrow(new RealtimeException("UNAVAILABLE")).when(ledger).confirmed(second.payload());
+        var records = List.of(record(19,store.encode(first)),record(20,store.encode(second)));
+        delivery.consumeBatch(records);
+        verify(ledger).confirmBatch(List.of(first.payload(),second.payload()));
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForList("SELECT event_id FROM rt_event WHERE redis_synced=FALSE",String.class))
+                .containsExactly("b");
+        doNothing().when(ledger).confirmed(second.payload());
+        delivery.consumeBatch(records);
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event WHERE redis_synced=TRUE",Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isEqualTo(10);
+    }
+
+    @Test
+    void malformedRecordReportsItsPollIndexAndKeepsTheTailForReplay() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var last = event("c","S1","WITHDRAW","a",null);
+        var batch = List.of(record(1,store.encode(first)),record(2,"{}"),record(3,store.encode(last)));
+        assertThatThrownBy(() -> delivery.consumeBatch(batch)).isInstanceOfSatisfying(
+                BatchListenerFailedException.class, error -> assertThat(error.getIndex()).isOne());
+        assertThat(occupied()).isOne();
+        assertThat(store.find("S1","c")).isNull();
+    }
+
+    @Test
+    void pipelineSuccessMarksOnlyItsCommittedIdsAndDoesNotRetryThem() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var second = event("b","S2","REGISTER","b",null);
+        sql.update("UPDATE rt_class SET capacity=2");
+        when(ledger.confirmBatch(List.of(first.payload(),second.payload()))).thenAnswer(invocation -> {
+            assertThat(occupied()).isEqualTo(2);
+            assertThat(store.toSync(10)).hasSize(2);
+            return true;
+        });
+        delivery.consumeBatch(List.of(record(1,store.encode(first)),record(2,store.encode(second))));
+        verify(ledger,never()).confirmed(any());
+        assertThat(store.toSync(10)).isEmpty();
+    }
+
+    @Test
+    void laterChunkFailureReportsAbsoluteIndexAndRedeliveryKeepsOriginalDecision() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var records = new java.util.ArrayList<ConsumerRecord<Object,Object>>();
+        for (int i = 0; i < 16; i++) {
+            var enroll = event("r"+i,"S1","REGISTER","r"+i,null);
+            var drop = event("d"+i,"S1","WITHDRAW","r"+i,null);
+            records.add(record(100 + i * 2, store.encode(enroll)));
+            records.add(record(101 + i * 2, store.encode(drop)));
+        }
+        records.add(record(132,store.encode(event("next","S1","REGISTER","next",null))));
+        records.add(record(133,store.encode(event("next","S2","REGISTER","next",null))));
+        records.add(record(134,store.encode(event("tail","S1","WITHDRAW","next",null))));
+        assertThatThrownBy(() -> delivery.consumeBatch(records)).isInstanceOfSatisfying(
+                BatchListenerFailedException.class, error -> assertThat(error.getIndex()).isEqualTo(33));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isEqualTo(33);
+        assertThat(occupied()).isOne();
+        assertThat(store.find("S1","next").status()).isEqualTo("CONFIRMED");
+        assertThat(store.find("S2","next")).isNull();
+        assertThat(store.find("S1","tail")).isNull();
+    }
+
+    @Test
+    void mixedPolicyDecisionsUseSeparateRedisTransitionsAndWaitlistStillBlocksRegistration() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var denied = event("denied","S1","REGISTER","denied",null);
+        var allowed = event("allowed","S2","REGISTER","allowed",null);
+        sql.update("UPDATE rt_permission SET can_register=FALSE WHERE student_id='S1'");
+        delivery.consumeBatch(List.of(record(4,store.encode(denied)),record(5,store.encode(allowed))));
+        verify(ledger,never()).confirmBatch(anyList());
+        verify(ledger).rejected(denied.payload());
+        verify(ledger).confirmed(allowed.payload());
+        assertThat(store.toSync(10)).isEmpty();
+        assertThat(occupied()).isOne();
+        sql.update("UPDATE rt_permission SET can_register=TRUE");
+        sql.update("UPDATE rt_class SET capacity=2");
+        store.apply(event("join","S1","WAITLIST","join",null));
+        assertThatThrownBy(() -> store.apply(event("blocked","S1","REGISTER","blocked",null)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isOne();
+    }
 
     @Test
     void redeliveryAfterCommitDoesNotRepeatWritesAndRequestIsOwnerScoped() {
