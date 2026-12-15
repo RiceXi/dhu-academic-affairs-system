@@ -4,8 +4,13 @@ import com.dhu.courseselection.enrollment.realtime.Reservation;
 import com.dhu.courseselection.enrollment.realtime.RealtimeLedger;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -77,6 +82,53 @@ final class DeliveryStore {
         return decide(e,false);
     }
 
+    // Keep the first occurrence in Kafka order. Redelivery can change the trace and timestamp,
+    // but never the reservation facts. The event PK still arbitrates a concurrent repair/insert.
+    List<Decision> applyBatch(List<RealtimeEvent> batch) {
+        if (batch.isEmpty()) return List.of();
+        return tx.execute(ignored -> {
+            var pending = new LinkedHashMap<String,RealtimeEvent>();
+            for (var event : batch) {
+                var first = pending.putIfAbsent(event.eventId(), event);
+                if (first != null) requireSamePayload(first, event);
+            }
+            var results = new HashMap<String,Decision>();
+            var previous = decisions("SELECT event_json,rejected FROM rt_event WHERE event_id IN ("
+                    + placeholders(pending.size()) + ")", pending.keySet().toArray());
+            for (var decision : previous) {
+                String id = decision.event().eventId();
+                requireSamePayload(decision.event(), pending.remove(id));
+                results.put(id, decision);
+            }
+            if (!pending.isEmpty()) {
+                var events = List.copyOf(pending.values());
+                insertEvents(events);
+                for (var decision : applyInserted(events)) results.put(decision.event().eventId(), decision);
+            }
+            return batch.stream().map(event -> Objects.requireNonNull(results.get(event.eventId()))).toList();
+        });
+    }
+
+    private void insertEvents(List<RealtimeEvent> events) {
+        var parameters = new ArrayList<Object>(events.size() * 4);
+        for (var event : events) {
+            parameters.add(event.eventId());
+            parameters.add(event.payload().student());
+            parameters.add(event.traceId());
+            parameters.add(encode(event));
+        }
+        sql.update("INSERT INTO rt_event(event_id,student_id,trace_id,event_json) VALUES "
+                + String.join(",", Collections.nCopies(events.size(), "(?,?,?,?)")), parameters.toArray());
+    }
+
+    private static String placeholders(int count) {
+        return String.join(",", Collections.nCopies(count, "?"));
+    }
+
+    private static void requireSamePayload(RealtimeEvent previous, RealtimeEvent incoming) {
+        require(incoming != null && previous.payload().equals(incoming.payload()));
+    }
+
     // A verified operator rejection competes for the same event PK as every queued or late delivery.
     Decision decide(RealtimeEvent e, boolean rejectRequested) {
         Decision previous = previousDecision(e);
@@ -86,9 +138,7 @@ final class DeliveryStore {
                 sql.update("INSERT INTO rt_event(event_id,student_id,trace_id,event_json,rejected) VALUES (?,?,?,?,?)",
                         e.eventId(),e.payload().student(),e.traceId(),encode(e),rejectRequested);
                 if (rejectRequested) return new Decision(e,true);
-                boolean accepted = applyBusiness(e.payload());
-                if (!accepted) sql.update("UPDATE rt_event SET rejected=TRUE WHERE event_id=?",e.eventId());
-                return new Decision(e,!accepted);
+                return applyInserted(List.of(e)).getFirst();
             });
         } catch (DuplicateKeyException duplicate) {
             Decision winner = previousDecision(e);
@@ -102,24 +152,159 @@ final class DeliveryStore {
         if (prior.isEmpty()) return null;
         Decision winner = prior.getFirst();
         // Every v1 event has a PENDING payload. Its identity excludes transport timestamps and tracing.
-        require(winner.event().payload().equals(incoming.payload()));
+        requireSamePayload(winner.event(), incoming);
         return winner;
     }
 
-    private boolean applyBusiness(Reservation r) {
-        var students = sql.queryForList("SELECT student_id FROM rt_student WHERE student_id=? FOR UPDATE",String.class,r.student());
-        require(students.size() == 1 && students.getFirst().equals(r.student()));
-        var costs = sql.queryForList("SELECT credit_cost FROM rt_class WHERE class_id=? FOR UPDATE",Integer.class,r.teachingClassId());
-        require(costs.size() == 1);
-        int cost = costs.getFirst();
-        if (!r.operation().equals("CANCEL_WAITLIST")) {
-            var grants = sql.query("""
-                    SELECT can_register,can_withdraw FROM rt_permission WHERE student_id=? AND class_id=?
-                    """, (rs,i) -> rs.getBoolean(r.operation().equals("WITHDRAW") ? 2 : 1),
-                    r.student(),r.teachingClassId());
-            require(grants.size() == 1); // An incomplete baseline requires reconciliation.
-            if (!grants.getFirst()) return false; // Frozen SQL policy explicitly forbids this operation.
+    private record Target(String student, long classId) {}
+    private record Grant(boolean register, boolean withdraw) {}
+
+    // Lock the same student and class rows as the single-event path, in a stable order.
+    // Only frozen policy and costs are prefetched. Mutable checks still see all earlier writes.
+    private Map<Long,Integer> lockStudentsAndClasses(List<RealtimeEvent> events) {
+        var students = new HashSet<String>();
+        var classes = new HashSet<Long>();
+        for (var event : events) {
+            Reservation r = event.payload();
+            students.add(r.student());
+            classes.add(r.teachingClassId());
         }
+        var locked = sql.queryForList("SELECT student_id FROM rt_student WHERE student_id IN ("
+                + placeholders(students.size()) + ") ORDER BY student_id FOR UPDATE", String.class, students.toArray());
+        require(students.equals(new HashSet<>(locked)));
+        var costs = new HashMap<Long,Integer>();
+        sql.query("SELECT class_id,credit_cost FROM rt_class WHERE class_id IN ("
+                + placeholders(classes.size()) + ") ORDER BY class_id FOR UPDATE",
+                rs -> { costs.put(rs.getLong(1), rs.getInt(2)); }, classes.toArray());
+        require(classes.equals(costs.keySet()));
+        return costs;
+    }
+
+    private List<Decision> applyInserted(List<RealtimeEvent> events) {
+        var costs = lockStudentsAndClasses(events);
+        var grants = grantsFor(events);
+        var decisions = new ArrayList<Decision>(events.size());
+        for (var event : events) {
+            var r = event.payload();
+            Grant grant = grants.get(new Target(r.student(), r.teachingClassId()));
+            boolean allowed = switch (r.operation()) {
+                case "CANCEL_WAITLIST" -> true;
+                case "WITHDRAW" -> grant.withdraw();
+                default -> grant.register();
+            };
+            if (!allowed) sql.update("UPDATE rt_event SET rejected=TRUE WHERE event_id=?", event.eventId());
+            decisions.add(new Decision(event, !allowed));
+        }
+        var rows = decisions.stream().filter(d -> !d.rejected()).map(d -> d.event().payload()).toList();
+        if (independent(rows)) applyIndependent(rows,costs);
+        else for (var r : rows) applyBusiness(r,costs.get(r.teachingClassId()));
+        return decisions;
+    }
+
+    // Only independent operations can share the pre-write snapshot. With a single direction,
+    // the final capacity and credit bounds imply every intermediate bound as well.
+    private boolean independent(List<Reservation> rows) {
+        if (rows.size() < 2) return false;
+        String op = rows.getFirst().operation();
+        if (!op.equals("REGISTER") && !op.equals("WITHDRAW")) return false;
+        var students = new HashSet<String>();
+        for (var r : rows) {
+            if (!op.equals(r.operation()) || r.releaseAt() != null || !students.add(r.student())) return false;
+        }
+        return true;
+    }
+
+    private void applyIndependent(List<Reservation> rows, Map<Long,Integer> costs) {
+        boolean register = rows.getFirst().operation().equals("REGISTER");
+        var seats = new HashMap<Long,Integer>();
+        var studentsByCost = new HashMap<Integer,List<String>>();
+        var values = new ArrayList<Object>();
+        for (var r : rows) {
+            seats.merge(r.teachingClassId(),1,Integer::sum);
+            int cost = costs.get(r.teachingClassId());
+            if (cost > 0) studentsByCost.computeIfAbsent(cost,k -> new ArrayList<>()).add(r.student());
+            values.add(r.enrollmentId());
+            values.add(r.student());
+            if (register) values.add(r.roundId());
+            values.add(r.teachingClassId());
+        }
+        if (register) {
+            checkRegistrations(rows);
+            require(sql.update("INSERT INTO rt_enrollment(enrollment_id,student_id,round_id,class_id,active) VALUES "
+                    + String.join(",",Collections.nCopies(rows.size(),"(?,?,?,?,TRUE)")),values.toArray()) == rows.size());
+        } else {
+            // Bind each owner and class to its original enrollment ID, including on replay.
+            String match = "(enrollment_id=? AND student_id=? AND class_id=?)";
+            require(sql.update("UPDATE rt_enrollment SET active=FALSE WHERE active=TRUE AND ("
+                    + String.join(" OR ",Collections.nCopies(rows.size(),match)) + ")",values.toArray()) == rows.size());
+        }
+
+        var classesByCount = new HashMap<Integer,List<Long>>();
+        seats.forEach((id,n) -> classesByCount.computeIfAbsent(n,k -> new ArrayList<>()).add(id));
+        classesByCount.forEach((n,ids) -> updateBounded(
+                "UPDATE rt_class SET occupied=occupied+? WHERE occupied+? BETWEEN 0 AND capacity AND class_id IN (",
+                register ? n : -n, ids));
+        studentsByCost.forEach((n,ids) -> updateBounded(
+                "UPDATE rt_student SET used_credits=used_credits+? WHERE used_credits+? BETWEEN 0 AND max_credits AND student_id IN (",
+                register ? n : -n, ids));
+    }
+
+    private void updateBounded(String statement, int delta, List<?> ids) {
+        var args = new ArrayList<Object>();
+        args.add(delta);
+        args.add(delta);
+        args.addAll(ids);
+        require(sql.update(statement + placeholders(ids.size()) + ")", args.toArray()) == ids.size());
+    }
+
+    private void checkRegistrations(List<Reservation> rows) {
+        var pairs = new ArrayList<Object>();
+        var waits = new ArrayList<Object>();
+        for (var r : rows) {
+            pairs.add(r.student());
+            pairs.add(r.teachingClassId());
+            waits.add(r.student());
+            waits.add(r.roundId());
+            waits.add(r.teachingClassId());
+        }
+        var args = new ArrayList<>(pairs);
+        args.addAll(waits);
+        rows.forEach(r -> args.add(r.student()));
+        args.addAll(pairs);
+        String pairList = String.join(",",Collections.nCopies(rows.size(),"(?,?)"));
+        String waitList = String.join(",",Collections.nCopies(rows.size(),"(?,?,?)"));
+        String query = """
+                SELECT EXISTS(SELECT 1 FROM rt_enrollment WHERE active=TRUE AND (student_id,class_id) IN (%s))
+                    OR EXISTS(SELECT 1 FROM rt_waitlist WHERE (student_id,round_id,class_id) IN (%s))
+                    OR EXISTS(SELECT 1 FROM rt_enrollment e JOIN rt_class_token owned ON owned.class_id=e.class_id
+                        JOIN rt_class_token wanted ON wanted.conflict_token=owned.conflict_token
+                        WHERE e.active=TRUE AND e.student_id IN (%s) AND (e.student_id,wanted.class_id) IN (%s))
+                """.formatted(pairList,waitList,placeholders(rows.size()),pairList);
+        require(Boolean.FALSE.equals(sql.queryForObject(query,Boolean.class,args.toArray())));
+    }
+
+    private Map<Target,Grant> grantsFor(List<RealtimeEvent> events) {
+        var targets = new HashSet<Target>();
+        for (var event : events) {
+            var r = event.payload();
+            if (!r.operation().equals("CANCEL_WAITLIST")) targets.add(new Target(r.student(), r.teachingClassId()));
+        }
+        if (targets.isEmpty()) return Map.of();
+        var parameters = new ArrayList<Object>(targets.size() * 2);
+        for (var target : targets) {
+            parameters.add(target.student());
+            parameters.add(target.classId());
+        }
+        var grants = new HashMap<Target,Grant>();
+        sql.query("SELECT student_id,class_id,can_register,can_withdraw FROM rt_permission WHERE (student_id,class_id) IN ("
+                + String.join(",", Collections.nCopies(targets.size(), "(?,?)")) + ")", rs -> {
+                    grants.put(new Target(rs.getString(1), rs.getLong(2)), new Grant(rs.getBoolean(3), rs.getBoolean(4)));
+                }, parameters.toArray());
+        require(grants.keySet().equals(targets)); // Missing baseline must retry, not become a denial.
+        return grants;
+    }
+
+    private void applyBusiness(Reservation r, int cost) {
         switch (r.operation()) {
             case "REGISTER" -> {
                 checkRegistrationRules(r);
@@ -144,17 +329,18 @@ final class DeliveryStore {
                     r.student(),r.roundId(),r.teachingClassId(),r.enrollmentId()) == 1);
             default -> throw new IllegalArgumentException("Unknown operation");
         }
-        return true;
     }
 
     private void checkRegistrationRules(Reservation r) {
-        require(count("SELECT COUNT(*) FROM rt_enrollment WHERE student_id=? AND class_id=? AND active=TRUE",r.student(),r.teachingClassId()) == 0);
-        require(count("SELECT COUNT(*) FROM rt_waitlist WHERE student_id=? AND round_id=? AND class_id=?",r.student(),r.roundId(),r.teachingClassId()) == 0);
-        require(count("""
-                SELECT COUNT(*) FROM rt_enrollment e JOIN rt_class_token owned ON owned.class_id=e.class_id
-                JOIN rt_class_token wanted ON wanted.conflict_token=owned.conflict_token
-                WHERE e.student_id=? AND e.active=TRUE AND wanted.class_id=?
-                """,r.student(),r.teachingClassId()) == 0);
+        Boolean conflict = sql.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM rt_enrollment WHERE student_id=? AND class_id=? AND active=TRUE)
+                    OR EXISTS(SELECT 1 FROM rt_waitlist WHERE student_id=? AND round_id=? AND class_id=?)
+                    OR EXISTS(SELECT 1 FROM rt_enrollment e JOIN rt_class_token owned ON owned.class_id=e.class_id
+                        JOIN rt_class_token wanted ON wanted.conflict_token=owned.conflict_token
+                        WHERE e.student_id=? AND e.active=TRUE AND wanted.class_id=?)
+                """, Boolean.class, r.student(), r.teachingClassId(), r.student(), r.roundId(),
+                r.teachingClassId(), r.student(), r.teachingClassId());
+        require(Boolean.FALSE.equals(conflict));
     }
 
     private int count(String query, Object... args) {
@@ -172,6 +358,11 @@ final class DeliveryStore {
     List<Decision> toSync(int limit) {
         return decisions("SELECT event_json,rejected FROM rt_event WHERE redis_synced=FALSE AND sync_after<=? ORDER BY sync_after,committed_at,event_id LIMIT ?",
                 System.currentTimeMillis(),limit);
+    }
+
+    void syncDoneBatch(List<String> ids) {
+        sql.update("UPDATE rt_event SET redis_synced=TRUE WHERE event_id IN ("
+                + placeholders(ids.size()) + ")", ids.toArray());
     }
 
     void syncDone(String id) {

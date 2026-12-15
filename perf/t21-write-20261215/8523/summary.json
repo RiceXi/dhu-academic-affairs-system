@@ -1,0 +1,41 @@
+{
+  "planned": 1800000,
+  "sent": 584004,
+  "unstarted": 1215996,
+  "post_attempt_rps": 3244.4666666666667,
+  "received_http_rps": 3244.4666666666667,
+  "accepted_rps": 1210.95,
+  "db_events_per_commit_span_second": 1126.83,
+  "accepted_http": 217971,
+  "distinct_accepted_redis": 215618,
+  "write_ms": {
+    "max": 865.0949,
+    "avg": 119.34924585567832,
+    "p(50)": 119.0524,
+    "p(95)": 191.2686,
+    "p(99)": 228.32923999999994
+  },
+  "accepted_write_ms": {
+    "p(50)": 122.5967,
+    "p(95)": 193.81655,
+    "p(99)": 227.77825999999968,
+    "max": 836.5408,
+    "avg": 121.31634915883151
+  },
+  "unexpected_error_rate": 0.6229203909562263,
+  "criteria": {
+    "scheduled_posts_complete": false,
+    "http_responses_at_offered_rate": false,
+    "valid_business_result_fraction": 0.3770796090437737,
+    "unexpected_errors_below_0_1_percent": false,
+    "accepted_p95_below_300_ms": true,
+    "accepted_p99_below_800_ms": true,
+    "all_sampled_visible_within_3s": false,
+    "accounting_passed": true
+  },
+  "target_met": false,
+  "matches_formal_peak_rate_and_duration": true,
+  "peak_unsettled": 10000,
+  "peak_cpu_percent": 99.4,
+  "min_available_gib": 0.14439773559570312
+}

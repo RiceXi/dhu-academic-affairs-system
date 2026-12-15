@@ -3,6 +3,7 @@ package com.dhu.courseselection.enrollment.realtime.events;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.dhu.courseselection.enrollment.realtime.RealtimeLedger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -54,6 +55,8 @@ class RealtimeStackIntegrationTest {
     @Autowired StringRedisTemplate redis;
     @Autowired HikariDataSource source;
     @Autowired RealtimeDelivery delivery;
+    @Autowired RealtimeLedger ledger;
+    @Autowired DeliveryStore store;
     JdbcTemplate sql;
 
     @DynamicPropertySource
@@ -146,6 +149,39 @@ class RealtimeStackIntegrationTest {
         assertThat(number("SELECT occupied FROM rt_class WHERE class_id=?", id)).isEqualTo(occupied);
         assertThat(number("SELECT COUNT(*) FROM rt_enrollment WHERE class_id=? AND active=TRUE", id)).isEqualTo(active);
         assertThat(redis.opsForHash().get(PREFIX + "available", Integer.toString(id))).isEqualTo(available);
+    }
+
+    @Test
+    void committedPipelineIsReplaySafeAndDoesNotDoubleChargeCapacity() {
+        addClass(25, "SECOND", "DIRECT");
+        addClass(26, "SECOND", "DIRECT");
+        var reservations = List.of(
+                ledger.reserve("stack-a", "REGISTER", 25, "25", "batch-25"),
+                ledger.reserve("stack-b", "REGISTER", 26, "26", "batch-26"));
+        reservations.forEach(ledger::published);
+        var decisions = store.applyBatch(reservations.stream().map(RealtimeEvent::from).toList());
+        assertThat(decisions).noneMatch(DeliveryStore.Decision::rejected);
+        var replay = RealtimeEvent.from(reservations.getFirst());
+        assertThat(store.applyBatch(List.of(replay, replay, RealtimeEvent.from(reservations.getLast()))))
+                .containsExactly(decisions.getFirst(), decisions.getFirst(), decisions.getLast());
+        assertThat(ledger.confirmBatch(reservations)).isTrue();
+        assertThat(ledger.confirmBatch(reservations)).isTrue();
+        store.syncDoneBatch(reservations.stream().map(r -> r.requestId()).toList());
+        for (var r : reservations) {
+            assertThat(number("SELECT COUNT(*) FROM rt_event WHERE event_id=? AND redis_synced=TRUE", r.requestId())).isOne();
+            assertThat(ledger.find(r.student(), r.requestId()).status()).isEqualTo("CONFIRMED");
+            capacity((int) r.teachingClassId(), 1, 1, "0");
+        }
+        var drops = reservations.stream().map(r -> ledger.reserve(r.student(),"WITHDRAW",r.roundId(),
+                r.enrollmentId(),"drop-" + r.roundId())).toList();
+        drops.forEach(ledger::published);
+        var withdrawals = drops.stream().map(RealtimeEvent::from).toList();
+        var applied = store.applyBatch(withdrawals);
+        assertThat(applied).noneMatch(DeliveryStore.Decision::rejected);
+        assertThat(store.applyBatch(withdrawals)).isEqualTo(applied);
+        assertThat(ledger.confirmBatch(drops)).isTrue();
+        store.syncDoneBatch(drops.stream().map(r -> r.requestId()).toList());
+        for (var drop : drops) capacity((int) drop.teachingClassId(),0,0,"1");
     }
 
     @Test

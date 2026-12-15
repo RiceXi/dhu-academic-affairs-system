@@ -1,0 +1,212 @@
+[
+  {
+    "t": 1.05,
+    "host_cpu_percent": 91.3,
+    "host_available_bytes": 900546560,
+    "redis_unsettled": 1210,
+    "redis_outbox": 196
+  },
+  {
+    "t": 2.16,
+    "host_cpu_percent": 99.2,
+    "host_available_bytes": 735518720,
+    "redis_unsettled": 1261,
+    "redis_outbox": 34
+  },
+  {
+    "t": 3.17,
+    "host_cpu_percent": 99.2,
+    "host_available_bytes": 673607680,
+    "redis_unsettled": 1468,
+    "redis_outbox": 33
+  },
+  {
+    "t": 4.19,
+    "host_cpu_percent": 94.5,
+    "host_available_bytes": 685445120,
+    "redis_unsettled": 1405,
+    "redis_outbox": 40
+  },
+  {
+    "t": 5.21,
+    "host_cpu_percent": 98.0,
+    "host_available_bytes": 622977024,
+    "redis_unsettled": 1201,
+    "redis_outbox": 51
+  },
+  {
+    "t": 6.22,
+    "host_cpu_percent": 87.2,
+    "host_available_bytes": 610701312,
+    "redis_unsettled": 1432,
+    "redis_outbox": 64
+  },
+  {
+    "t": 7.24,
+    "host_cpu_percent": 89.8,
+    "host_available_bytes": 647720960,
+    "redis_unsettled": 1237,
+    "redis_outbox": 8
+  },
+  {
+    "t": 8.25,
+    "host_cpu_percent": 96.6,
+    "host_available_bytes": 598200320,
+    "redis_unsettled": 698,
+    "redis_outbox": 17
+  },
+  {
+    "t": 9.25,
+    "host_cpu_percent": 92.0,
+    "host_available_bytes": 812920832,
+    "redis_unsettled": 490,
+    "redis_outbox": 23
+  },
+  {
+    "t": 10.27,
+    "host_cpu_percent": 93.3,
+    "host_available_bytes": 821907456,
+    "redis_unsettled": 405,
+    "redis_outbox": 19
+  },
+  {
+    "t": 11.28,
+    "host_cpu_percent": 82.3,
+    "host_available_bytes": 816619520,
+    "redis_unsettled": 622,
+    "redis_outbox": 23
+  },
+  {
+    "t": 12.29,
+    "host_cpu_percent": 89.0,
+    "host_available_bytes": 781574144,
+    "redis_unsettled": 446,
+    "redis_outbox": 2
+  },
+  {
+    "t": 13.29,
+    "host_cpu_percent": 82.0,
+    "host_available_bytes": 708714496,
+    "redis_unsettled": 633,
+    "redis_outbox": 41
+  },
+  {
+    "t": 14.31,
+    "host_cpu_percent": 82.3,
+    "host_available_bytes": 681504768,
+    "redis_unsettled": 391,
+    "redis_outbox": 26
+  },
+  {
+    "t": 15.32,
+    "host_cpu_percent": 78.8,
+    "host_available_bytes": 689414144,
+    "redis_unsettled": 368,
+    "redis_outbox": 5
+  },
+  {
+    "t": 16.33,
+    "host_cpu_percent": 79.5,
+    "host_available_bytes": 678203392,
+    "redis_unsettled": 375,
+    "redis_outbox": 17
+  },
+  {
+    "t": 17.33,
+    "host_cpu_percent": 83.6,
+    "host_available_bytes": 680136704,
+    "redis_unsettled": 327,
+    "redis_outbox": 10
+  },
+  {
+    "t": 18.34,
+    "host_cpu_percent": 81.3,
+    "host_available_bytes": 669188096,
+    "redis_unsettled": 342,
+    "redis_outbox": 9
+  },
+  {
+    "t": 19.34,
+    "host_cpu_percent": 78.0,
+    "host_available_bytes": 657534976,
+    "redis_unsettled": 291,
+    "redis_outbox": 2
+  },
+  {
+    "t": 20.34,
+    "host_cpu_percent": 75.0,
+    "host_available_bytes": 639238144,
+    "redis_unsettled": 375,
+    "redis_outbox": 5
+  },
+  {
+    "t": 21.35,
+    "host_cpu_percent": 72.0,
+    "host_available_bytes": 570281984,
+    "redis_unsettled": 751,
+    "redis_outbox": 9
+  },
+  {
+    "t": 22.35,
+    "host_cpu_percent": 64.6,
+    "host_available_bytes": 553451520,
+    "redis_unsettled": 1724,
+    "redis_outbox": 8
+  },
+  {
+    "t": 23.35,
+    "host_cpu_percent": 72.7,
+    "host_available_bytes": 538894336,
+    "redis_unsettled": 1616,
+    "redis_outbox": 5
+  },
+  {
+    "t": 24.36,
+    "host_cpu_percent": 70.6,
+    "host_available_bytes": 473010176,
+    "redis_unsettled": 1040,
+    "redis_outbox": 15
+  },
+  {
+    "t": 25.37,
+    "host_cpu_percent": 64.8,
+    "host_available_bytes": 509833216,
+    "redis_unsettled": 1048,
+    "redis_outbox": 7
+  },
+  {
+    "t": 26.37,
+    "host_cpu_percent": 37.6,
+    "host_available_bytes": 565985280,
+    "redis_unsettled": 1430,
+    "redis_outbox": 0
+  },
+  {
+    "t": 27.37,
+    "host_cpu_percent": 59.7,
+    "host_available_bytes": 546021376,
+    "redis_unsettled": 424,
+    "redis_outbox": 2
+  },
+  {
+    "t": 28.38,
+    "host_cpu_percent": 76.1,
+    "host_available_bytes": 553500672,
+    "redis_unsettled": 152,
+    "redis_outbox": 1
+  },
+  {
+    "t": 29.38,
+    "host_cpu_percent": 76.1,
+    "host_available_bytes": 521621504,
+    "redis_unsettled": 254,
+    "redis_outbox": 7
+  },
+  {
+    "t": 30.39,
+    "host_cpu_percent": 55.5,
+    "host_available_bytes": 714362880,
+    "redis_unsettled": 0,
+    "redis_outbox": 0
+  }
+]

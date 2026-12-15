@@ -80,14 +80,17 @@ class Fixture:
                     pipe.hset(self.prefix + "student:" + self.student(i), mapping={"max": 9999, "used": 0})
                 pipe.execute()
             for chunk in batched(range(a.cases), 1000):
+                # PyMySQL only batches VALUES tuples made entirely of placeholders.
                 grants = [(self.student(i), self.teaching_class(i)) for i in chunk]
-                sql.executemany("INSERT INTO rt_permission(student_id,class_id,can_register,can_withdraw) VALUES(%s,%s,TRUE,TRUE)", grants)
+                sql.executemany("INSERT INTO rt_permission(student_id,class_id,can_register,can_withdraw) VALUES(%s,%s,%s,%s)",
+                                [(student, c, True, True) for student, c in grants])
                 for student, c in grants:
                     pipe.hset(self.prefix + f"allow:{c}", student, "RW")
                 pipe.execute()
             for chunk in batched(self.enrollments(), 1000):
                 rows = [(f"t21-{self.run}-e-{i}", self.student(i), self.run, c) for i, c in chunk]
-                sql.executemany("INSERT INTO rt_enrollment(enrollment_id,student_id,round_id,class_id,active) VALUES(%s,%s,%s,%s,TRUE)", rows)
+                sql.executemany("INSERT INTO rt_enrollment(enrollment_id,student_id,round_id,class_id,active) VALUES(%s,%s,%s,%s,%s)",
+                                [(*row, True) for row in rows])
                 for enrollment, student, _, c in rows:
                     pipe.hset(self.prefix + f"enrollment:{enrollment}", mapping={"student": student, "class": c})
                     pipe.hset(self.prefix + f"active:{student}", c, enrollment)

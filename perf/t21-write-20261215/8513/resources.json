@@ -1,0 +1,226 @@
+[
+  {
+    "t": 1.04,
+    "host_cpu_percent": 91.3,
+    "host_available_bytes": 2267926528,
+    "redis_unsettled": 923,
+    "redis_outbox": 110
+  },
+  {
+    "t": 2.13,
+    "host_cpu_percent": 98.3,
+    "host_available_bytes": 2167058432,
+    "redis_unsettled": 1857,
+    "redis_outbox": 32
+  },
+  {
+    "t": 3.15,
+    "host_cpu_percent": 96.5,
+    "host_available_bytes": 2100731904,
+    "redis_unsettled": 1694,
+    "redis_outbox": 58
+  },
+  {
+    "t": 4.17,
+    "host_cpu_percent": 95.5,
+    "host_available_bytes": 2007511040,
+    "redis_unsettled": 1516,
+    "redis_outbox": 61
+  },
+  {
+    "t": 5.17,
+    "host_cpu_percent": 95.7,
+    "host_available_bytes": 2054955008,
+    "redis_unsettled": 1003,
+    "redis_outbox": 34
+  },
+  {
+    "t": 6.18,
+    "host_cpu_percent": 93.5,
+    "host_available_bytes": 1996898304,
+    "redis_unsettled": 1081,
+    "redis_outbox": 41
+  },
+  {
+    "t": 7.2,
+    "host_cpu_percent": 94.0,
+    "host_available_bytes": 1957945344,
+    "redis_unsettled": 1026,
+    "redis_outbox": 159
+  },
+  {
+    "t": 8.24,
+    "host_cpu_percent": 85.9,
+    "host_available_bytes": 1936117760,
+    "redis_unsettled": 891,
+    "redis_outbox": 23
+  },
+  {
+    "t": 9.25,
+    "host_cpu_percent": 81.2,
+    "host_available_bytes": 1950294016,
+    "redis_unsettled": 661,
+    "redis_outbox": 7
+  },
+  {
+    "t": 10.26,
+    "host_cpu_percent": 76.4,
+    "host_available_bytes": 1972183040,
+    "redis_unsettled": 580,
+    "redis_outbox": 6
+  },
+  {
+    "t": 11.26,
+    "host_cpu_percent": 86.2,
+    "host_available_bytes": 1974063104,
+    "redis_unsettled": 221,
+    "redis_outbox": 22
+  },
+  {
+    "t": 12.27,
+    "host_cpu_percent": 87.7,
+    "host_available_bytes": 1928171520,
+    "redis_unsettled": 343,
+    "redis_outbox": 12
+  },
+  {
+    "t": 13.27,
+    "host_cpu_percent": 73.9,
+    "host_available_bytes": 1902333952,
+    "redis_unsettled": 712,
+    "redis_outbox": 22
+  },
+  {
+    "t": 14.29,
+    "host_cpu_percent": 86.9,
+    "host_available_bytes": 1896931328,
+    "redis_unsettled": 319,
+    "redis_outbox": 26
+  },
+  {
+    "t": 15.3,
+    "host_cpu_percent": 78.1,
+    "host_available_bytes": 1893933056,
+    "redis_unsettled": 194,
+    "redis_outbox": 12
+  },
+  {
+    "t": 16.3,
+    "host_cpu_percent": 76.6,
+    "host_available_bytes": 1879801856,
+    "redis_unsettled": 161,
+    "redis_outbox": 9
+  },
+  {
+    "t": 17.31,
+    "host_cpu_percent": 76.0,
+    "host_available_bytes": 1852592128,
+    "redis_unsettled": 181,
+    "redis_outbox": 7
+  },
+  {
+    "t": 18.31,
+    "host_cpu_percent": 72.5,
+    "host_available_bytes": 1855082496,
+    "redis_unsettled": 263,
+    "redis_outbox": 5
+  },
+  {
+    "t": 19.31,
+    "host_cpu_percent": 70.3,
+    "host_available_bytes": 1848668160,
+    "redis_unsettled": 407,
+    "redis_outbox": 5
+  },
+  {
+    "t": 20.32,
+    "host_cpu_percent": 78.8,
+    "host_available_bytes": 1856045056,
+    "redis_unsettled": 274,
+    "redis_outbox": 11
+  },
+  {
+    "t": 21.33,
+    "host_cpu_percent": 66.1,
+    "host_available_bytes": 1840291840,
+    "redis_unsettled": 170,
+    "redis_outbox": 6
+  },
+  {
+    "t": 22.33,
+    "host_cpu_percent": 66.8,
+    "host_available_bytes": 1835216896,
+    "redis_unsettled": 239,
+    "redis_outbox": 4
+  },
+  {
+    "t": 23.33,
+    "host_cpu_percent": 68.2,
+    "host_available_bytes": 1817006080,
+    "redis_unsettled": 216,
+    "redis_outbox": 13
+  },
+  {
+    "t": 24.34,
+    "host_cpu_percent": 61.8,
+    "host_available_bytes": 1831464960,
+    "redis_unsettled": 334,
+    "redis_outbox": 4
+  },
+  {
+    "t": 25.34,
+    "host_cpu_percent": 54.4,
+    "host_available_bytes": 1838645248,
+    "redis_unsettled": 367,
+    "redis_outbox": 3
+  },
+  {
+    "t": 26.34,
+    "host_cpu_percent": 47.4,
+    "host_available_bytes": 1852157952,
+    "redis_unsettled": 1137,
+    "redis_outbox": 125
+  },
+  {
+    "t": 27.45,
+    "host_cpu_percent": 43.6,
+    "host_available_bytes": 1778135040,
+    "redis_unsettled": 1921,
+    "redis_outbox": 195
+  },
+  {
+    "t": 28.48,
+    "host_cpu_percent": 45.1,
+    "host_available_bytes": 1783971840,
+    "redis_unsettled": 2411,
+    "redis_outbox": 2
+  },
+  {
+    "t": 29.49,
+    "host_cpu_percent": 43.7,
+    "host_available_bytes": 1791057920,
+    "redis_unsettled": 3182,
+    "redis_outbox": 2
+  },
+  {
+    "t": 30.49,
+    "host_cpu_percent": 23.6,
+    "host_available_bytes": 1798557696,
+    "redis_unsettled": 3225,
+    "redis_outbox": 0
+  },
+  {
+    "t": 31.49,
+    "host_cpu_percent": 13.8,
+    "host_available_bytes": 1824788480,
+    "redis_unsettled": 420,
+    "redis_outbox": 0
+  },
+  {
+    "t": 32.49,
+    "host_cpu_percent": 15.8,
+    "host_available_bytes": 2245799936,
+    "redis_unsettled": 0,
+    "redis_outbox": 0
+  }
+]
