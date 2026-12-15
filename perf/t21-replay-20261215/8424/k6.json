@@ -1,0 +1,76 @@
+{
+  "scenario": "registration",
+  "run": 8424,
+  "students": 30000,
+  "classes": 1500,
+  "cases": 90000,
+  "rate": 3000,
+  "seconds": 30,
+  "sampleEvery": 251,
+  "metrics": {
+    "t21_visibility_samples": {
+      "count": 332,
+      "rate": 11.027701826142248
+    },
+    "iterations": {
+      "count": 89862,
+      "rate": 2984.8534382554058
+    },
+    "t21_posts": {
+      "count": 89862,
+      "rate": 2984.8534382554058
+    },
+    "t21_unexpected_error": {
+      "rate": 0,
+      "passes": 0,
+      "fails": 89862
+    },
+    "t21_sample_confirmed": {
+      "count": 332,
+      "rate": 11.027701826142248
+    },
+    "t21_accepted_write_ms": {
+      "p(95)": 6.1994,
+      "p(99)": 21.490049,
+      "max": 112.0393,
+      "avg": 3.642894267125309,
+      "p(50)": 2.7406
+    },
+    "vus_max": {
+      "min": 160,
+      "max": 238,
+      "value": 238
+    },
+    "dropped_iterations": {
+      "count": 138,
+      "rate": 4.58380377110732
+    },
+    "t21_sample_within_3s": {
+      "rate": 1,
+      "passes": 332,
+      "fails": 0
+    },
+    "t21_visible_ms": {
+      "avg": 207.539156626506,
+      "p(50)": 209,
+      "p(95)": 418.45,
+      "p(99)": 723,
+      "max": 824
+    },
+    "t21_accepted": {
+      "count": 83152,
+      "rate": 2761.9742838776515
+    },
+    "t21_full": {
+      "count": 6710,
+      "rate": 222.87915437775447
+    },
+    "t21_write_ms": {
+      "avg": 3.556601876210211,
+      "p(50)": 2.7070499999999997,
+      "p(95)": 6.135559999999998,
+      "p(99)": 22.413465,
+      "max": 112.0393
+    }
+  }
+}

@@ -7,7 +7,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
+import org.springframework.data.redis.connection.ReturnType;
+import org.springframework.data.redis.core.RedisCallback;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -127,10 +130,32 @@ public class RedisRealtimeLedger implements RealtimeLedger {
                 Integer.toString(observed), Integer.toString(expected)));
     }
 
-    private void transition(String action, Reservation event) {
-        String result = run(TRANSITION, action, event.requestId(), event.student(), event.operation(),
+    @Override
+    public boolean confirmBatch(List<Reservation> events) {
+        try {
+            var replies = redis.executePipelined((RedisCallback<Object>) connection -> {
+                for (Reservation event : events) {
+                    byte[][] args = Arrays.stream(transitionArgs("confirmed", event))
+                            .map(value -> value.getBytes(StandardCharsets.UTF_8)).toArray(byte[][]::new);
+                    connection.scriptingCommands().evalSha(TRANSITION.getSha1(), ReturnType.VALUE, 0, args);
+                }
+                return null;
+            });
+            return replies.size() == events.size() && replies.stream().allMatch("OK"::equals);
+        } catch (DataAccessException unavailable) {
+            // Includes NOSCRIPT after restart. The single-event executor reloads the script on retry.
+            return false;
+        }
+    }
+
+    private String[] transitionArgs(String action, Reservation event) {
+        return new String[] { action, event.requestId(), event.student(), event.operation(),
                 Long.toString(event.roundId()), event.target(), Long.toString(event.teachingClassId()),
-                event.enrollmentId(), event.releaseAt() == null ? "" : event.releaseAt().toString());
+                event.enrollmentId(), event.releaseAt() == null ? "" : event.releaseAt().toString() };
+    }
+
+    private void transition(String action, Reservation event) {
+        String result = run(TRANSITION, transitionArgs(action,event));
         if (!"OK".equals(result)) throw new RealtimeException(result);
     }
 

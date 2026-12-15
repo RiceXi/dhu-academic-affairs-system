@@ -3,7 +3,9 @@ package com.dhu.courseselection.enrollment.realtime.events;
 import com.dhu.courseselection.enrollment.realtime.RealtimeException;
 import com.dhu.courseselection.enrollment.realtime.RealtimeLedger;
 import com.dhu.courseselection.enrollment.realtime.Reservation;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Service;
 public class RealtimeDelivery {
     private static final Logger log = LoggerFactory.getLogger(RealtimeDelivery.class);
     private static final int BATCH = 100;
+    private static final int WRITE_BATCH = 32;
     private final DeliveryStore store;
     private final RealtimeLedger redis;
     private final KafkaTemplate<Object,Object> producer;
@@ -61,6 +64,43 @@ public class RealtimeDelivery {
     @KafkaListener(topics = "${enrollment.realtime.topic:enrollment.realtime.v1}",
             groupId = "${enrollment.realtime.group:enrollment.realtime.writer.v1}",
             concurrency = "${enrollment.realtime.concurrency:3}",containerFactory = "realtimeConsumer")
+    void consumeBatch(List<ConsumerRecord<Object,Object>> records) {
+        // Bound transaction size independently of Kafka's poll size. Only durable prefixes may be skipped.
+        for (int start = 0; start < records.size(); start += WRITE_BATCH) {
+            int end = Math.min(start + WRITE_BATCH, records.size());
+            if (end - start > 1) {
+                try {
+                    var events = records.subList(start,end).stream()
+                            .map(record -> store.decode((String) record.value())).toList();
+                    syncBatch(store.applyBatch(events));
+                    continue;
+                } catch (RuntimeException retryIndividually) {
+                    // A duplicate, rollback or ambiguous commit is resolved by the existing event-ID fence.
+                }
+            }
+            for (int i = start; i < end; i++) {
+                try {
+                    consume((String) records.get(i).value());
+                } catch (RuntimeException failure) {
+                    // Index is relative to the original poll, never the chunk. Keep payloads out of logs.
+                    throw new BatchListenerFailedException("Enrollment delivery requires retry", i);
+                }
+            }
+        }
+    }
+
+    private void syncBatch(List<DeliveryStore.Decision> decisions) {
+        if (decisions.stream().noneMatch(DeliveryStore.Decision::rejected)) {
+            var reservations = decisions.stream().map(d -> d.event().payload()).toList();
+            if (redis.confirmBatch(reservations)) {
+                store.syncDoneBatch(reservations.stream().map(Reservation::requestId).toList());
+                return;
+            }
+        }
+        // Redis may have applied only a prefix. Repeating the Lua transition is idempotent.
+        decisions.forEach(this::sync);
+    }
+
     void consume(String json) {
         var event = store.decode(json);
         try {
