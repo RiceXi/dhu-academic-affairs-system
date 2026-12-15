@@ -15,15 +15,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import static com.dhu.courseselection.importer.CurriculumRows.clean;
 import static com.dhu.courseselection.importer.CurriculumRows.courseCode;
 
 final class HtmlOfferingParser {
     private static final Pattern COUNTS = Pattern.compile("([0-9]{1,9}) */ *([0-9]{1,9}) */ *([0-9]{1,9})");
+    private static final String WEEK_RANGE = "[0-9]{1,2}(?:[-–][0-9]{1,2})?";
+    private static final Pattern WEEK_RANGE_PATTERN = Pattern.compile("([0-9]{1,2})(?:[-–]([0-9]{1,2}))?");
     private static final Pattern WEEKS = Pattern.compile(
-            "([0-9]{1,2})(?:[-–]([0-9]{1,2}))?(?:周(?:\\((?<parenthesizedParity>[单双])周?\\))?|(?<directParity>[单双])周)"
+            "(?<ranges>" + WEEK_RANGE + "(?:[,、]" + WEEK_RANGE + ")*)"
+                    + "(?:周(?:\\((?<parenthesizedParity>[单双])周?\\))?|(?<directParity>[单双])周)"
     );
+    private static final Pattern NAMED_WEEK = Pattern.compile("第([0-9]{1,2})周");
     private static final Pattern PERIODS = Pattern.compile("[0-9]{1,2}(?:\\.[0-9]{1,2})*节?");
     private static final Pattern TIME = Pattern.compile(
             "((?:周|星期)[一二三四五六日天])(?:[. ]+)([0-9]{1,2}(?:\\.[0-9]{1,2})*节?)"
@@ -140,12 +145,15 @@ final class HtmlOfferingParser {
             String timeText = clean(cells.get(1).text());
             String room = clean(cells.get(2).text());
             if (weeksText.isEmpty() && timeText.isEmpty() && room.isEmpty()) continue;
-            var weeks = weeks(weeksText);
+            var ranges = weeks(weeksText);
             var schedule = schedule(Map.of(Column.TIME, timeText));
-            if (weeks == null || schedule == null) return null;
-            var meeting = new Meeting(weeks, schedule, room);
-            if (meetings.contains(meeting)) return null;
-            meetings.add(meeting);
+            if (ranges.isEmpty() || schedule == null) return null;
+            for (Weeks range : ranges) {
+                var meeting = new Meeting(range, schedule, room);
+                if (meetings.contains(meeting)) continue;
+                if (meetings.stream().anyMatch(meeting::overlaps)) return null;
+                meetings.add(meeting);
+            }
         }
         return List.copyOf(meetings);
     }
@@ -210,8 +218,8 @@ final class HtmlOfferingParser {
         if (counts == null || counts.enrolled() != null && counts.enrolled() > counts.capacity()) {
             invalid.add("capacityCounts");
         }
-        var meeting = nested == null ? singleMeeting(fields, invalid)
-                : nested.isEmpty() ? null : nested.getFirst();
+        var meetings = nested == null ? flatMeetings(fields, invalid) : nested;
+        var meeting = meetings.isEmpty() ? null : meetings.getFirst();
         if (!value(fields, Column.ADDITIONAL_MEETING).isEmpty()) invalid.add("additionalMeeting");
         String teacherCode = value(fields, Column.TEACHER_CODE);
         if (!teacherCode.isEmpty() && !validIdentifier(teacherCode)) invalid.add("teacherCode");
@@ -225,7 +233,7 @@ final class HtmlOfferingParser {
                 value(fields, Column.DEPARTMENT), value(fields, Column.MAJOR), value(fields, Column.COURSE_NATURE),
                 counts, meeting == null ? null : meeting.weeks(), meeting == null ? null : meeting.schedule(),
                 meeting == null ? "" : meeting.room(), teacherCode, value(fields, Column.MAJOR_PRIORITY), location,
-                nested == null || nested.isEmpty() ? List.of() : nested.subList(1, nested.size()));
+                meetings.isEmpty() ? List.of() : meetings.subList(1, meetings.size()));
         if (!seenClasses.add(section.preferredKey())) {
             reviews.add(new Review(location, "DUPLICATE_CLASS", List.of("selectionNoOrClassNo")));
             return;
@@ -233,15 +241,18 @@ final class HtmlOfferingParser {
         classes.add(section);
     }
 
-    private Meeting singleMeeting(Map<Column, String> fields, List<String> invalid) {
+    private List<Meeting> flatMeetings(Map<Column, String> fields, List<String> invalid) {
         String room = value(fields, Column.ROOM);
         if (List.of(Column.WEEKS, Column.TIME, Column.DAY, Column.PERIODS, Column.ROOM)
-                .stream().allMatch(field -> value(fields, field).isEmpty())) return null;
-        var weeks = weeks(value(fields, Column.WEEKS));
+                .stream().allMatch(field -> value(fields, field).isEmpty())) return List.of();
+        var ranges = weeks(value(fields, Column.WEEKS));
         var schedule = schedule(fields);
-        if (weeks == null) invalid.add("weeks");
-        if (schedule == null) invalid.add("schedule");
-        return new Meeting(weeks, schedule, room);
+        if (ranges.isEmpty()) invalid.add("weeks");
+        if (schedule == null) {
+            invalid.add("schedule");
+            return List.of();
+        }
+        return ranges.stream().map(range -> new Meeting(range, schedule, room)).toList();
     }
 
     private List<String> baseErrors(Map<Column, String> fields, String term) {
@@ -299,12 +310,11 @@ final class HtmlOfferingParser {
         return parsed == null && !value(fields, field).isEmpty();
     }
 
-    private Weeks weeks(String value) {
-        var matcher = WEEKS.matcher(value.replace(" ", ""));
-        if (!matcher.matches()) return null;
-        int first = Integer.parseInt(matcher.group(1));
-        int last = matcher.group(2) == null ? first : Integer.parseInt(matcher.group(2));
-        if (first < 1 || last < first || last > 53) return null;
+    private List<Weeks> weeks(String value) {
+        String compact = value.replace(" ", "");
+        var namedWeek = NAMED_WEEK.matcher(compact);
+        var matcher = WEEKS.matcher(namedWeek.matches() ? namedWeek.group(1) + "周" : compact);
+        if (!matcher.matches()) return List.of();
         String parenthesizedParity = matcher.group("parenthesizedParity");
         String parity = parenthesizedParity == null ? matcher.group("directParity") : parenthesizedParity;
         String pattern = switch (parity) {
@@ -312,9 +322,21 @@ final class HtmlOfferingParser {
             case "单" -> "ODD";
             default -> "EVEN";
         };
-        if (first == last && (pattern.equals("ODD") && first % 2 == 0
-                || pattern.equals("EVEN") && first % 2 == 1)) return null;
-        return new Weeks(first, last, pattern);
+
+        List<Weeks> ranges = new ArrayList<>();
+        for (String valueRange : matcher.group("ranges").split("[,、]")) {
+            var range = WEEK_RANGE_PATTERN.matcher(valueRange);
+            if (!range.matches()) return List.of();
+            int first = Integer.parseInt(range.group(1));
+            int last = range.group(2) == null ? first : Integer.parseInt(range.group(2));
+            if (first < 1 || last < first || last > 53) return List.of();
+            var weeks = new Weeks(first, last, pattern);
+            if (first == last && !weeks.includes(first) || ranges.stream().anyMatch(weeks::overlaps)) {
+                return List.of();
+            }
+            ranges.add(weeks);
+        }
+        return List.copyOf(ranges);
     }
 
     private Schedule schedule(Map<Column, String> fields) {
@@ -353,13 +375,12 @@ final class HtmlOfferingParser {
 
     private List<Integer> periods(String value) {
         if (!PERIODS.matcher(value).matches()) return List.of();
-        List<Integer> periods = new ArrayList<>();
+        Set<Integer> periods = new HashSet<>();
         for (String item : value.replaceFirst("节$", "").split("\\.")) {
             int period = Integer.parseInt(item);
-            if (period < 1 || (!periods.isEmpty() && period <= periods.getLast())) return List.of();
-            periods.add(period);
+            if (period < 1 || !periods.add(period)) return List.of();
         }
-        return List.copyOf(periods);
+        return periods.stream().sorted().toList();
     }
 
     private String value(Map<Column, String> fields, Column field) {
@@ -424,12 +445,26 @@ final class HtmlOfferingParser {
     }
 
     record Weeks(int first, int last, String pattern) {
+        boolean includes(int week) {
+            return week >= first && week <= last && (pattern.equals("ALL")
+                    || week % 2 == (pattern.equals("ODD") ? 1 : 0));
+        }
+
+        boolean overlaps(Weeks other) {
+            return IntStream.rangeClosed(Math.max(first, other.first), Math.min(last, other.last))
+                    .anyMatch(week -> includes(week) && other.includes(week));
+        }
     }
 
     record Schedule(int dayOfWeek, List<Integer> periods) {
     }
 
     record Meeting(Weeks weeks, Schedule schedule, String room) {
+        boolean overlaps(Meeting other) {
+            return room.equals(other.room) && schedule.dayOfWeek == other.schedule.dayOfWeek
+                    && weeks.overlaps(other.weeks)
+                    && schedule.periods.stream().anyMatch(other.schedule.periods::contains);
+        }
     }
 
     record TeachingClass(String courseCode, String courseName, String selectionNo, String classNo, BigDecimal credits,

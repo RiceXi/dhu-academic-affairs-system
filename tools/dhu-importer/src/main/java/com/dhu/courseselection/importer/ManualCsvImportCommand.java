@@ -21,7 +21,7 @@ import static com.dhu.courseselection.importer.CurriculumImportCommand.require;
 
 final class ManualCsvImportCommand {
     private static final String SOURCE_ID = "manual-csv";
-    private static final String PARSER_VERSION = "t09-3";
+    private static final String PARSER_VERSION = "t09-4";
     private static final int MAX_INPUT_BYTES = 20 * 1024 * 1024;
     private static final int MAX_MAPPING_BYTES = 64 * 1024;
     private static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
