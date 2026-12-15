@@ -39,6 +39,8 @@ const replays = new Counter('t21_replay_202');
 const invalid = new Counter('t21_expected_invalid');
 const full = new Counter('t21_full');
 const protectedCount = new Counter('t21_backpressure');
+const rateLimited = new Counter('t21_http_429');
+const unavailable = new Counter('t21_http_503');
 const transportErrors = new Counter('t21_transport_errors');
 const otherErrors = new Counter('t21_other_http_errors');
 const errors = new Rate('t21_unexpected_error');
@@ -113,6 +115,8 @@ export default function () {
     expected = true;
   } else if ([429, 503].includes(res.status)) {
     protectedCount.add(1);
+    if (res.status === 429) rateLimited.add(1);
+    else unavailable.add(1);
     protectionLatency.add(res.timings.duration);
   } else if (!res.status) {
     transportErrors.add(1);

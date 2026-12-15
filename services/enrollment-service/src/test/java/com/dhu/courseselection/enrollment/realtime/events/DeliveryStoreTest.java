@@ -49,6 +49,84 @@ class DeliveryStoreTest {
     }
 
     @Test
+    void independentStudentsShareBusinessWritesWithoutLosingSeatsOrCredits() {
+        sql.update("UPDATE rt_class SET capacity=2");
+        sql.execute("SET QUERY_STATISTICS TRUE");
+        var first = event("a","S1","REGISTER","a",null);
+        var second = event("b","S2","REGISTER","b",null);
+        store.applyBatch(List.of(first,second));
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isEqualTo(10);
+        var drops = List.of(event("da","S1","WITHDRAW","a",null), event("db","S2","WITHDRAW","b",null));
+        store.applyBatch(drops);
+        store.applyBatch(drops);
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_enrollment WHERE active",Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isZero();
+        assertThat(sql.queryForObject("""
+                SELECT SUM(EXECUTION_COUNT) FROM INFORMATION_SCHEMA.QUERY_STATISTICS
+                WHERE SQL_STATEMENT LIKE 'UPDATE rt_class %' OR SQL_STATEMENT LIKE 'UPDATE rt_student %'
+                   OR SQL_STATEMENT LIKE 'INSERT INTO rt_enrollment%' OR SQL_STATEMENT LIKE 'UPDATE rt_enrollment %'
+                """, Integer.class)).isEqualTo(6);
+    }
+
+    @Test
+    void independentWritesRollBackOnInsufficientSeatsCreditsOrWrongOwner() {
+        var adds = List.of(event("a","S1","REGISTER","a",null),event("b","S2","REGISTER","b",null));
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        sql.update("UPDATE rt_class SET capacity=2");
+        sql.update("UPDATE rt_student SET max_credits=4 WHERE student_id='S2'");
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isZero();
+        sql.update("UPDATE rt_student SET max_credits=5");
+        store.applyBatch(adds);
+        var swapped = List.of(event("da","S1","WITHDRAW","b",null), event("db","S2","WITHDRAW","a",null));
+        assertThatThrownBy(() -> store.applyBatch(swapped)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_enrollment WHERE active",Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isEqualTo(10);
+    }
+
+    @Test
+    void registrationChecksExactPairsAndAppliesDifferentCreditCosts() {
+        sql.update("INSERT INTO rt_class(round_id,class_id,capacity,occupied,credit_cost) VALUES (1,8,2,1,2)");
+        sql.update("INSERT INTO rt_enrollment VALUES ('old','S1',1,8,TRUE)");
+        sql.update("UPDATE rt_student SET used_credits=2 WHERE student_id='S1'");
+        sql.update("INSERT INTO rt_permission VALUES ('S2',8,TRUE,TRUE)");
+        sql.update("INSERT INTO rt_class_token VALUES (8,'X'),(7,'Y')");
+        var first = event("a","S1","REGISTER","a",null);
+        var second = RealtimeEvent.from(new Reservation("b","S2","REGISTER",1,"8",8,"b","PENDING",null));
+        store.applyBatch(List.of(first,second));
+        assertThat(sql.queryForList("SELECT used_credits FROM rt_student ORDER BY student_id",Integer.class))
+                .containsExactly(7,2);
+        assertThat(sql.queryForList("SELECT occupied FROM rt_class ORDER BY class_id",Integer.class))
+                .containsExactly(1,2);
+    }
+
+    @Test
+    void oneConflictAbortsTheWholeRegistrationBatch() {
+        sql.update("UPDATE rt_student SET max_credits=12"); // Duplicate detection must not depend on the credit cap.
+        sql.update("UPDATE rt_class SET capacity=3");
+        sql.update("INSERT INTO rt_class(round_id,class_id,capacity,occupied) VALUES (1,8,1,1)");
+        sql.update("INSERT INTO rt_class_token VALUES (8,'X'),(7,'X')");
+        sql.update("INSERT INTO rt_enrollment VALUES ('old','S2',1,8,TRUE)");
+        var adds = List.of(event("a","S1","REGISTER","a",null), event("b","S2","REGISTER","b",null));
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        sql.update("DELETE FROM rt_class_token");
+        store.apply(event("wait","S2","WAITLIST","wait",null));
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(store.find("S1","a")).isNull();
+        sql.update("DELETE FROM rt_waitlist");
+        store.apply(adds.getLast());
+        var duplicate = event("again","S2","REGISTER","again",null);
+        assertThatThrownBy(() -> store.applyBatch(List.of(adds.getFirst(),duplicate))).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isOne();
+    }
+
+    @Test
     void writerBatchesOffsetsButDeadLetterRepairStillCommitsOneRecordAtATime() {
         var config = new DeliveryConfiguration();
         var writer = config.realtimeConsumer(mock(org.springframework.kafka.core.ConsumerFactory.class), null, "events");

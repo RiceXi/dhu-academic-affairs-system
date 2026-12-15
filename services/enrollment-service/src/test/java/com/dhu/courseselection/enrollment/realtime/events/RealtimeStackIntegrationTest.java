@@ -172,6 +172,16 @@ class RealtimeStackIntegrationTest {
             assertThat(ledger.find(r.student(), r.requestId()).status()).isEqualTo("CONFIRMED");
             capacity((int) r.teachingClassId(), 1, 1, "0");
         }
+        var drops = reservations.stream().map(r -> ledger.reserve(r.student(),"WITHDRAW",r.roundId(),
+                r.enrollmentId(),"drop-" + r.roundId())).toList();
+        drops.forEach(ledger::published);
+        var withdrawals = drops.stream().map(RealtimeEvent::from).toList();
+        var applied = store.applyBatch(withdrawals);
+        assertThat(applied).noneMatch(DeliveryStore.Decision::rejected);
+        assertThat(store.applyBatch(withdrawals)).isEqualTo(applied);
+        assertThat(ledger.confirmBatch(drops)).isTrue();
+        store.syncDoneBatch(drops.stream().map(r -> r.requestId()).toList());
+        for (var drop : drops) capacity((int) drop.teachingClassId(),0,0,"1");
     }
 
     @Test
