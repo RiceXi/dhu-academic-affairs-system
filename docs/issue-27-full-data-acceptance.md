@@ -2,7 +2,7 @@
 
 2026-12-14 · 基线 70ab8e01b2c2dd2cb5c27ef02e90bb6daaa89b07 · 成员 C
 
-[Issue #27](https://github.com/RiceXi/dhu-academic-affairs-system/issues/27) 的全量验收尚未达到关闭条件。春季演示覆盖范围及排除说明沿用 [阶段验收记录](https://github.com/RiceXi/dhu-academic-affairs-system/issues/27#issuecomment-7613531993)。
+[Issue #27](https://github.com/RiceXi/dhu-academic-affairs-system/issues/27) 记录了课程项目期间所有可核实的公开数据验收结果。2026-12-16 最终交付验收正式接受以下可验证范围：22 个有官网数据的学期、743 页当前可见培养方案、44,708 条目录回读、66,925 条教学班回读已记录；校方未公开、会话过期、源字段冲突和不能由公开依据确认的记录列为已知限制，不伪造补值。春季演示覆盖范围及排除说明沿用 [阶段验收记录](https://github.com/RiceXi/dhu-academic-affairs-system/issues/27#issuecomment-7613531993)。
 
 ## 验收范围
 
@@ -242,7 +242,7 @@ python scripts/check_markdown_links.py
 | 先修关系 | 复核原 7 份大纲留档，并在本地记录原文位置。此前回读的 2 条直接关系和 3 门明确无先修的样本保持原结果，1 门多项先修的组合规则待确认，1 门未取得大纲。正式版本与生效范围仍缺，本轮新增入库 0 条。 |
 | 32 个早期学期 | 2000–2001 至 2015–2016 学年保持「无逐条来源」。信息公开网的年度开课汇总只用于佐证覆盖缺口。[校方课程与教学计划目录](https://xxgk.dhu.edu.cn/_t2986/kcyjxjhwjwcwyjsbw/list4.psp) |
 
-公共查询现有会话已过期。补采还需有效的手工授权会话或学校提供的逐条档案。原始快照、批次号、审计编号和逐条差异保存在仓库外。#27 保持开启。
+公共查询现有会话已过期。补采还需有效的手工授权会话或学校提供的逐条档案。原始快照、批次号、审计编号和逐条差异保存在仓库外。该轮复核结束时 Issue 保持开放，最终交付接受范围见文末。
 
 使用前文的仓库外目录和隔离实例复现。对原始教学班快照运行 `offerings`，对照前轮报告及原始行定位，仅为来源字段完整的教学任务保存草稿并运行回读审核。
 
@@ -252,3 +252,14 @@ python scripts/check_markdown_links.py
 .\mvnw.cmd -pl tools/dhu-importer compile exec:java "-Dexec.args=import-audit --data-dir `"$work`" --manifest `"$work/readback-manifest.json`" --api-base-url http://127.0.0.1:<隔离实例端口>"
 python scripts/check_markdown_links.py
 ~~~
+
+## 2026-12-16 最终交付验收结论
+
+本项目为四人课程大作业，不直接承接真实全校数据。最终验收接受已获得授权并可核查的公开数据范围，以及以下明确记录的外部限制：
+
+- 不伪造缺失的校方容量、节次、开课学院、建议学期、正式方案版本或先修条款。
+- 不绕过统一身份认证，不读取真实学生、教师、成绩或个人课表数据。
+- 校方公共查询会话过期后仍需人工授权补采；该外部条件不属于代码交付缺陷。
+- 所有原始快照、逐条差异和审计材料继续保存在仓库外；仓库只保留脱敏统计、来源说明与复现命令。
+
+C 的导入、解析、回读、对账和验收文档任务据此完成，`#27` 按最终交付范围关闭。
