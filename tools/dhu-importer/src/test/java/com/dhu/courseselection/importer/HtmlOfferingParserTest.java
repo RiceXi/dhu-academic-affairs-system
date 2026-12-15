@@ -90,6 +90,62 @@ class HtmlOfferingParserTest {
     }
 
     @Test
+    void mapsNamedAndDisjointWeeksAndSortsExplicitPeriods() throws Exception {
+        var named = parse(SECTION.replace("1-16周", "第4周"));
+        assertEquals(new HtmlOfferingParser.Weeks(4, 4, "ALL"), named.classes().getFirst().weeks());
+
+        var result = parse(SECTION.replace("1-16周", "1-3，5、7-9周")
+                .replace("周一.2.3.4节", "周一.4.2.3节"));
+        var section = result.classes().getFirst();
+        var schedule = new HtmlOfferingParser.Schedule(1, List.of(2, 3, 4));
+        assertTrue(result.reviewItems().isEmpty());
+        assertEquals(new HtmlOfferingParser.Weeks(1, 3, "ALL"), section.weeks());
+        assertEquals(schedule, section.schedule());
+        assertEquals(List.of(
+                new HtmlOfferingParser.Meeting(new HtmlOfferingParser.Weeks(5, 5, "ALL"), schedule, "测试101"),
+                new HtmlOfferingParser.Meeting(new HtmlOfferingParser.Weeks(7, 9, "ALL"), schedule, "测试101")),
+                section.additionalMeetings());
+        assertEquals(new HtmlOfferingParser.Location(1, 2), section.sourceLocation());
+    }
+
+    @Test
+    void collapsesExactNestedDuplicatesButRejectsPartiallyOverlappingMeetings() throws Exception {
+        String first = "<tr><td>1-3,5-9周</td><td>周一.2.3节</td><td>测试101</td></tr>";
+        String duplicate = "<tr><td>1-3,5-9周</td><td>周一.3.2节</td><td>测试101</td></tr>";
+        var result = parse(nested(first + duplicate));
+        assertTrue(result.reviewItems().isEmpty());
+        var section = result.classes().getFirst();
+        assertEquals(new HtmlOfferingParser.Weeks(1, 3, "ALL"), section.weeks());
+        assertEquals(List.of(new HtmlOfferingParser.Meeting(new HtmlOfferingParser.Weeks(5, 9, "ALL"),
+                        new HtmlOfferingParser.Schedule(1, List.of(2, 3)), "测试101")),
+                section.additionalMeetings());
+
+        var overlap = parse(nested(first
+                + "<tr><td>2-6周</td><td>周一.3.4节</td><td>测试101</td></tr>"));
+        assertTrue(overlap.classes().isEmpty());
+        assertEquals(List.of("nestedMeetings"), overlap.reviewItems().getFirst().fields());
+    }
+
+    @Test
+    void retainsReviewForMissingPeriodsInvalidCountsAndOverlappingWeekRanges() throws Exception {
+        assertEquals(List.of("schedule"), parse(SECTION.replace("周一.2.3.4节", "周一节"))
+                .reviewItems().getFirst().fields());
+        assertEquals(List.of("schedule"), parse(SECTION.replace("周一.2.3.4节", "周一.2.3.2节"))
+                .reviewItems().getFirst().fields());
+        assertEquals(List.of("weeks"), parse(SECTION.replace("1-16周", "1-4,3-6周"))
+                .reviewItems().getFirst().fields());
+        assertEquals(List.of("capacityCounts"), parse(SECTION.replace("100/166/100", "100/166/101"))
+                .reviewItems().getFirst().fields());
+        assertEquals(List.of("capacityCounts"), parse(SECTION.replace("100/166/100", "100/0/-1"))
+                .reviewItems().getFirst().fields());
+    }
+
+    private String nested(String rows) {
+        return SECTION.replace("<td>1-16周</td><td>周一.2.3.4节</td><td>测试101</td>",
+                "<td colspan='3'><table>" + rows + "</table></td>");
+    }
+
+    @Test
     void flagsConflictingAcademicTermAndDuplicateSection() throws Exception {
         var duplicate = parse(SECTION + SECTION);
         assertEquals(1, duplicate.classes().size());
