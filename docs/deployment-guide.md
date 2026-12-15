@@ -162,4 +162,4 @@ pnpm demo:reset
 - Kafka 未配置多副本、TLS 或 SASL。
 - MySQL、Redis 和 Kafka 端口只绑定 `127.0.0.1`，不能直接暴露公网。
 - Nginx 没有公网 TLS、WAF、统一限流或学校 SSO。
-- 10,000 RPS 的正式容量要求仍不由此单机 Compose 满足。
+- 生产多机 10,000 RPS 持续容量参考不由此单机 Compose 承诺；课程交付采用本机仿真与故障恢复验收口径。
