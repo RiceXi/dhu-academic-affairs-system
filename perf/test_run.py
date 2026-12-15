@@ -54,6 +54,32 @@ class EndpointTest(unittest.TestCase):
         self.assertEqual((sql.call_args.kwargs["host"], sql.call_args.kwargs["port"]), ("database.test", 19307))
 
 
+class SeedBatchTest(unittest.TestCase):
+    def test_permission_and_active_enrollment_each_use_one_mysql_statement_per_chunk(self):
+        # Exercise PyMySQL's actual executemany expansion without a server.
+        db = fixture.pymysql.connect(defer_connect=True)
+        db.server_status = 0
+        cursor = db.cursor()
+        cursor.execute = Mock(return_value=1)
+        cursor.fetchone = Mock(return_value=(0,))
+        db.cursor = Mock(return_value=cursor)
+        db.commit = Mock()
+        args = ["fixture.py", "seed", "withdrawal", "--run", "82", "--students", "20",
+                "--classes", "40", "--cases", "20"]
+        with (patch.object(sys, "argv", args), patch.object(fixture.redis, "Redis") as cache,
+              patch.object(fixture.pymysql, "connect", return_value=db)):
+            cache.return_value.get.return_value = None
+            cache.return_value.scard.return_value = 0
+            self.assertEqual(fixture.main(), 0)
+        statements = [bytes(c.args[0]).decode() if isinstance(c.args[0], (bytes, bytearray))
+                      else c.args[0] for c in cursor.execute.call_args_list]
+        for table in ("rt_permission", "rt_enrollment"):
+            with self.subTest(table=table):
+                inserts = [q for q in statements if q.startswith("INSERT INTO " + table)]
+                self.assertEqual(len(inserts), 1)
+                self.assertEqual(inserts[0].count("t21-82-s-"), 20)
+
+
 class StageCleanupTest(unittest.TestCase):
     def interrupt_stage(self, process, error):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,0 +1,60 @@
+{
+  "run": "8344",
+  "sampleCount": 60,
+  "hostCpuMean": 28.03,
+  "hostCpuPeak": 47.5,
+  "freeMiBmin": 2699,
+  "a": {
+    "meanCpuCorePercent": 94.94,
+    "maxCpuCorePercent": 197.4,
+    "maxRSSMiB": 425.85,
+    "samples": 60
+  },
+  "b": {
+    "meanCpuCorePercent": 82.34,
+    "maxCpuCorePercent": 190.4,
+    "maxRSSMiB": 424.06,
+    "samples": 60
+  },
+  "mysql": {
+    "meanCpuCorePercent": 103.02,
+    "maxCpuCorePercent": 193.9,
+    "maxRSSMiB": 780.35,
+    "samples": 60
+  },
+  "redis": {
+    "meanCpuCorePercent": 23.26,
+    "maxCpuCorePercent": 43.81,
+    "maxRSSMiB": 158.18,
+    "samples": 60
+  },
+  "kafka": {
+    "meanCpuCorePercent": 22.87,
+    "maxCpuCorePercent": 48.4,
+    "maxRSSMiB": 463.75,
+    "samples": 60
+  },
+  "k6": {
+    "meanCpuCorePercent": 43.61,
+    "maxCpuCorePercent": 79.7,
+    "maxRSSMiB": 117.79,
+    "samples": 60
+  },
+  "aPOST": 24704,
+  "bPOST": 18757,
+  "unsettledPeak": 1334,
+  "outboxPeak": 3,
+  "Threads_runningPeak": 15,
+  "Com_commitDelta": 12188,
+  "Innodb_row_lock_waitsDelta": 225,
+  "Innodb_log_waitsDelta": 0,
+  "Com_commitPerSec": 206.53,
+  "drainAfterK6SummarySeconds": 0.0,
+  "lagPeak": 1737,
+  "lagLast": 0,
+  "lagSamples": 31,
+  "hikariPendingMax": {
+    "a": 0.0,
+    "b": 0.0
+  }
+}

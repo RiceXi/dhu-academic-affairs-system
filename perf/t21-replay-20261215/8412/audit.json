@@ -1,0 +1,1 @@
+{"actual_active": 0, "audit_elapsed_s": 0.01, "class_accounting_mismatches": 0, "classes": 40, "db_commit_span_s": 3.997, "db_events": 5, "db_events_per_commit_span_second": 1.0, "expected_active": 0, "missing_in_db": 0, "missing_in_redis": 0, "passed": true, "redis_distinct_accepted": 5, "remaining_unsettled": 0, "run": 8412, "unsynced_db_events": 0}

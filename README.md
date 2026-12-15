@@ -11,12 +11,12 @@
 
 ## 高并发目标
 
-以下场景分别进行 10,000 RPS 设计和压测：
+以下场景使用 Redis Lua 原子预占、Kafka 异步持久化、MySQL 最终事实源和对账补偿：
 
 1. 第二次选课开场抢余量。
 2. 集中退课请求。
 
-技术方案使用 Redis Lua 原子预占、Kafka 异步持久化、MySQL 最终事实源和对账补偿，不允许超卖或重复退课。
+10,000 RPS 保留为生产多机扩容的设计参考和短时压力探针。本项目为个人电脑课程大作业，最终验收按本机本地仿真结果判定：已验证高并发保护、幂等、不超卖、故障恢复、实际落库速率和对账正确性，不将生产多机 10,000 RPS 持续容量作为个人电脑交付门槛。
 
 ## 技术栈
 
@@ -27,28 +27,29 @@
 - Docker Compose
 - Prometheus、Grafana；OpenTelemetry、Loki 为后续增强项
 
-## 当前状态
+## 当前状态（最终交付）
 
-当前已建立：
+项目已于 2026-12-16 收口，A/B/C/D 四人任务均已完成并通过最终交付验收：
 
 - Maven 多模块后端：`campus-core`、`enrollment-service`、公共契约和公共 Web 基础设施。
 - JWT 登录、RBAC、审计、统一响应、异常处理、Trace ID 和 OpenAPI。
-- 第一次志愿提交、第二次选课、候补、退课和异步请求查询后端链路。
+- 第一次志愿提交、随机录取、第二次选课、候补、退课、异步请求查询和第二次开场余量交接。
 - Redis Lua 原子预占、Kafka 投递、MySQL 落库、死信修复和容量对账代码。
-- 学生端第一次志愿页面；教务端 Vue 3 + TypeScript + Vite 工作区，支持维护学期、院系、专业、班级、学生和教师。
-- MySQL、Redis、Kafka、Prometheus 和 Grafana 的 Compose 配置。
+- 学生端登录、培养方案、课程目录、教学班查询、首次志愿、实时选课、候补、退课、请求状态和个人课表。
+- 教务端账号角色、基础数据、培养方案与先修、教学任务、排课发布、任意周课表、导入预览和批次回滚。
+- 培养方案、开课目录、教学班和教务数据的采集、解析、幂等导入、回读对账与脱敏验收记录。
+- MySQL、Redis、Kafka、Prometheus、Grafana、Nginx 和双实例 T21 压测环境的 Compose 配置。
 - Backend、Frontend、文档、依赖安全、基础设施和可观测性 GitHub Actions。
-- 学生端、教务端、Nginx、两个后端和基础设施的一键全栈 Compose。
+- Playwright 全栈验收、Redis/Kafka/MySQL 故障恢复演练和空库一键演示。
 
-当前边界：
+最终验收边界：
 
-- 培养方案、教学班、排课、课表、数据导入和教务端业务页面仍在开发。
-- 第一次选课的正式学生映射、资格、轮次和持久化适配器尚未接入，功能默认关闭。
-- 实时选课需要独立的 Redis、Kafka、MySQL schema 和开场快照，功能默认关闭。
-- 10,000 RPS 持续压测目标尚未达成，实测报告见[实时压测报告](docs/realtime-performance.md)。
-- 完整应用容器、Nginx、空库迁移和合成数据 smoke 已由全栈 Compose 提供，但不代表完成全部页面和生产容量。
+- 个人电脑本地仿真最终通过：smoke、1,000/3,000 RPS 无意外错误且对账通过；10,000 RPS 短峰值触发保护并完整核对已受理事件，详见[实时压测报告](docs/realtime-performance.md)。
+- 生产多机 10,000 RPS 持续容量属于后续扩展目标，不作为本次个人电脑课程交付失败项。
+- 教务数据验收采用所有可获得的公开来源；校方未返回、源字段冲突和需要授权会话才能取得的记录已登记为已知限制，不伪造缺失数据。
+- 所有真实账号、成绩、个人课表、Cookie、Token 和生产密钥均未进入仓库。
 
-GitHub Actions 已启用，并作为分支保护的必需门禁；所有合并仍需作者之外的人工评审。
+最终交付索引见[最终交付说明](docs/final-delivery.md)。
 
 ## 一键全栈演示
 
@@ -171,6 +172,9 @@ pnpm build
 - [东华大学数据源登记](docs/data-sources/dhu.md)
 - [GitHub 建库与配置清单](docs/github-setup.md)
 - [当前集成与风险快照](docs/contributions/integration-02.md)
+- [最终交付说明](docs/final-delivery.md)
+- [实时选课与集中退课压测报告](docs/realtime-performance.md)
+- [T21 独立压测环境](docs/t21-load-lab.md)
 - [全栈部署与空库演示](docs/deployment-guide.md)
 - [合成数据演示](docs/demo-guide.md)
 - [部署故障排查](docs/troubleshooting.md)

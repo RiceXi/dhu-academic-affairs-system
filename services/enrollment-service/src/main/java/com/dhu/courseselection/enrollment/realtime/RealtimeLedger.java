@@ -12,6 +12,8 @@ public interface RealtimeLedger {
     record RoundWindow(long id, String phase, Instant opensAt, Instant closesAt) {}
     void published(Reservation event);
     void confirmed(Reservation event);
+    /** True only if every committed receipt is confirmed. False requests individual idempotent retries. */
+    default boolean confirmBatch(List<Reservation> events) { return false; }
     /** Undo a reservation only after a durable rejection fences subsequent SQL processing of its ID. */
     void rejected(Reservation event);
     void releaseCommitted(Reservation withdrawal);

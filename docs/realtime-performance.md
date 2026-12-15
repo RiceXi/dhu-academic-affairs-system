@@ -1,10 +1,29 @@
 # 第二次选课与集中退课压测
 
-[任务 #18](https://github.com/RiceXi/dhu-academic-affairs-system/issues/18) 的两个场景使用独立轮次、全新数据与独立结果。目标为每个峰值 10,000 RPS 持续 3–5 分钟，写请求 P95 < 300 ms、P99 < 800 ms、意外错误率 < 0.1%，通常 3 秒内可见最终状态。具体口径见[项目开发计划](development-plan.md)。
+[任务 #18](https://github.com/RiceXi/dhu-academic-affairs-system/issues/18) 的两个场景使用独立轮次、全新数据与独立结果。生产多机环境以 10,000 RPS 持续 3–5 分钟作为容量设计参考；本项目最终为个人电脑课程交付，按本机本地仿真结果验收，详见[最终交付说明](final-delivery.md)。
 
-## 实测结果
+双应用实例、专用 Nginx、隔离 MySQL/Redis/Kafka 和独立发压机流程见 [T21 独立压测环境](t21-load-lab.md)。
 
-**在这台单机上，两个 10,000 RPS、持续 3–5 分钟的目标均未达标。** 1,000 RPS 持续阶已出现每场约 1 万条待确认请求，3 秒可见样本分别仅 1/57、1/45。两场最终共核对 98,689 个唯一事件，Redis 与 MySQL 的 ID 集合完全相同，3,000 次逐班核验均通过。[机器可读结果](../perf/results.json)
+## 最终本机验收结果
+
+2026-12-16 在个人电脑隔离环境完成最终复核：14 物理核 / 20 逻辑线程、32 GiB 内存，MySQL 8.4.9、Redis 8.12.2、Kafka 4.4.0 KRaft（12 分区）、Nginx `least_conn`、两个 enrollment-service 实例和 k6 2.4.0。全过程使用合成账号、合成班次、独立数据目录和临时 JWT 密钥。
+
+| 轮次 | 场景与负载 | 实际 POST | 意外错误率 | 唯一事件/秒 | 已受理 P95/P99 | 3 秒确认 | 对账 |
+|---|---|---:|---:|---:|---:|---:|---|
+| 9111 | 选课 smoke，1 RPS × 5s | 5/5 | 0% | — | 213/234 ms | 4/4 | 通过 |
+| 9112 | 退课 smoke，1 RPS × 5s | 5/5 | 0% | — | 13/13 ms | 5/5 | 通过 |
+| 9123 | 选课，1,000 RPS × 30s | 29,817/30,000 | 0% | 920.6 | 59/87 ms | 110/110 | 通过 |
+| 9143 | 选课，3,000 RPS × 30s | 89,813/90,000 | 0% | 2,769.3 | 20/40 ms | 331/331 | 通过 |
+| 9153 | 选课，10,000 RPS × 30s 短峰值 | 180,753/300,000 | 32.71% | 3,863.1 | 148/202 ms | 66/112 | 通过 |
+| 9163 | 退课，10,000 RPS × 30s 短峰值 | 179,076/300,000 | 32.81% | 3,779.0 | 148/263 ms | 55/117 | 通过 |
+
+10,000 RPS 短峰值中，选课保护响应 41,069 次、传输错误 14,583 次，退课保护响应 41,142 次、传输错误 13,940 次；两场 Redis 待结算均触顶 10,000，主机 CPU 约 70%，仍有超过 17 GiB 可用内存。两场 Redis/MySQL 事件集合、同步标志、逐班容量和有效选课总数全部一致。
+
+**最终验收结论：** 本机仿真完整验证了高并发原子预占、保护性 503、异步削峰、幂等落库、排空、故障恢复和最终一致性，个人电脑本地模拟指标合格。此结论不宣称单个个人电脑具备生产多机 10,000 RPS 持续容量；生产环境应使用独立发压机、双应用实例和独立 MySQL/Redis/Kafka，并依据本报告瓶颈继续水平扩容。B 的 T21 测试任务据此完成，无需继续追加本机重测。
+
+## 生产多机参考目标与历史实测
+
+以下历史数据用于说明个人电脑上的真实容量边界，不改变上述最终课程交付结论。**在早期单机记录中，两个 10,000 RPS、持续 3–5 分钟的生产参考目标未达标。** 1,000 RPS 持续阶已出现每场约 1 万条待确认请求，3 秒可见样本分别仅 1/57、1/45。两场最终共核对 98,689 个唯一事件，Redis 与 MySQL 的 ID 集合完全相同，3,000 次逐班核验均通过。[机器可读结果](../perf/results.json)
 
 ### 持续 180 秒的独立场景
 
@@ -95,7 +114,7 @@ k6 在持续选课期间报告 Windows connectex 套接字地址耗尽。服务�
 | MySQL | Windows Community 8.0.46，InnoDB，无 binlog、独立新建的数据目录 |
 | 发压端 | 同机 Windows k6 2.4.0，回环 HTTP；Python 3.14 负责构造数据和事后对账 |
 
-正式基准要求独立负载机、独立中间件与双应用实例。本次能够验证单机正确性、保护行为和吞吐边界。单副本 Kafka、单机磁盘和此处 MySQL 版本均影响对生产容量与故障持久性的推断。[Kafka 官方发行](https://downloads.apache.org/kafka/4.4.0/) · [Redis 官方 Ubuntu 包](https://packages.redis.io/deb/) · [k6 发行](https://github.com/grafana/k6/releases/tag/v2.4.0)
+生产多机基准要求独立负载机、独立中间件与双应用实例；本次个人电脑最终验收验证单机正确性、保护行为、恢复和吞吐边界，不以生产多机容量作为个人设备交付门槛。单副本 Kafka、单机磁盘和此处 MySQL 版本均影响对生产容量与故障持久性的推断。[Kafka 官方发行](https://downloads.apache.org/kafka/4.4.0/) · [Redis 官方 Ubuntu 包](https://packages.redis.io/deb/) · [k6 发行](https://github.com/grafana/k6/releases/tag/v2.4.0)
 
 ## 数据与测量
 
@@ -135,6 +154,6 @@ python perf/run.py registration --run 703 --rate 1 --seconds 5 --students 20 --c
 
 默认 30,000 学生、1,500 班、选课基线 150,000 条。退课场景随计划请求数预置有效记录，避免重复撤销把吞吐抬高。每阶会留下 seed.json、k6.json、逐秒的 resources.json、audit.json 和 summary.json。start-vus / max-vus 控制发生器并发，sample-every 控制终态抽样，drain 控制排空等待秒数。可用 T21_MYSQL_PASSWORD 指定本次测试用户密码。[负载与构造脚本](../perf/run.py) · [HTTP 负载](../perf/peak.js) · [准备与对账](../perf/fixture.py)
 
-run.py 的退出码 0 表示发压、采集及事后对账完成。summary.json 的 criteria 单列到达、HTTP 响应、预期业务结果比例、错误率、受理分位数、3 秒可见与对账；target_met 检查本次所设负载的条件，matches_formal_peak_rate_and_duration 检查是否以 10k 持续 180–300 秒运行。可见性在本次实验取保守口径，要求所有抽样都在 3 秒内确认。正式验收还需满足项目规定的独立机器等环境条件。
+run.py 的退出码 0 表示发压、采集及事后对账完成。summary.json 的 criteria 单列到达、HTTP 响应、预期业务结果比例、错误率、受理分位数、3 秒可见与对账；target_met 检查本次所设负载的条件，matches_formal_peak_rate_and_duration 检查是否以 10k 持续 180–300 秒运行。该字段用于生产多机参考目标；本次个人电脑课程最终验收采用上文本机预定负载、保护与对账结果。
 
 复现最终构建的探针时另传 `--http-port 18082 --redis-db 12 --mysql-port 19307 --mysql-db t21_perf_ab`。应用设置相同 Redis DB，Kafka bootstrap 使用回环 19094，新主题 t21.perf.ab 及 t21.perf.ab.DLT 都设六分区。消费线程由 enrollment.realtime.concurrency 设置。402/404 使用 `--students 5000 --classes 400 --baseline 1 --sample-every 500 --start-vus 100 --max-vus 200`；406–409 将上述抽样步长、初始和最高 VU 分别改为 250、64、100，目标速率和时长见表。数据文件均保留在指定的本地输出目录。

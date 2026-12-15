@@ -3,6 +3,10 @@ package com.dhu.courseselection.enrollment.realtime.events;
 import static org.assertj.core.api.Assertions.*;
 
 import com.dhu.courseselection.enrollment.realtime.Reservation;
+import java.util.List;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.kafka.listener.BatchListenerFailedException;
+import org.springframework.kafka.listener.ContainerProperties;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -39,6 +43,266 @@ class DeliveryStoreTest {
     }
 
     int occupied() { return sql.queryForObject("SELECT occupied FROM rt_class WHERE class_id=7", Integer.class); }
+
+    private ConsumerRecord<Object,Object> record(long offset, String json) {
+        return new ConsumerRecord<>("events", 0, offset, "7", json);
+    }
+
+    @Test
+    void independentStudentsShareBusinessWritesWithoutLosingSeatsOrCredits() {
+        sql.update("UPDATE rt_class SET capacity=2");
+        sql.execute("SET QUERY_STATISTICS TRUE");
+        var first = event("a","S1","REGISTER","a",null);
+        var second = event("b","S2","REGISTER","b",null);
+        store.applyBatch(List.of(first,second));
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isEqualTo(10);
+        var drops = List.of(event("da","S1","WITHDRAW","a",null), event("db","S2","WITHDRAW","b",null));
+        store.applyBatch(drops);
+        store.applyBatch(drops);
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_enrollment WHERE active",Integer.class)).isZero();
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isZero();
+        assertThat(sql.queryForObject("""
+                SELECT SUM(EXECUTION_COUNT) FROM INFORMATION_SCHEMA.QUERY_STATISTICS
+                WHERE SQL_STATEMENT LIKE 'UPDATE rt_class %' OR SQL_STATEMENT LIKE 'UPDATE rt_student %'
+                   OR SQL_STATEMENT LIKE 'INSERT INTO rt_enrollment%' OR SQL_STATEMENT LIKE 'UPDATE rt_enrollment %'
+                """, Integer.class)).isEqualTo(6);
+    }
+
+    @Test
+    void independentWritesRollBackOnInsufficientSeatsCreditsOrWrongOwner() {
+        var adds = List.of(event("a","S1","REGISTER","a",null),event("b","S2","REGISTER","b",null));
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        sql.update("UPDATE rt_class SET capacity=2");
+        sql.update("UPDATE rt_student SET max_credits=4 WHERE student_id='S2'");
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isZero();
+        sql.update("UPDATE rt_student SET max_credits=5");
+        store.applyBatch(adds);
+        var swapped = List.of(event("da","S1","WITHDRAW","b",null), event("db","S2","WITHDRAW","a",null));
+        assertThatThrownBy(() -> store.applyBatch(swapped)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_enrollment WHERE active",Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isEqualTo(10);
+    }
+
+    @Test
+    void registrationChecksExactPairsAndAppliesDifferentCreditCosts() {
+        sql.update("INSERT INTO rt_class(round_id,class_id,capacity,occupied,credit_cost) VALUES (1,8,2,1,2)");
+        sql.update("INSERT INTO rt_enrollment VALUES ('old','S1',1,8,TRUE)");
+        sql.update("UPDATE rt_student SET used_credits=2 WHERE student_id='S1'");
+        sql.update("INSERT INTO rt_permission VALUES ('S2',8,TRUE,TRUE)");
+        sql.update("INSERT INTO rt_class_token VALUES (8,'X'),(7,'Y')");
+        var first = event("a","S1","REGISTER","a",null);
+        var second = RealtimeEvent.from(new Reservation("b","S2","REGISTER",1,"8",8,"b","PENDING",null));
+        store.applyBatch(List.of(first,second));
+        assertThat(sql.queryForList("SELECT used_credits FROM rt_student ORDER BY student_id",Integer.class))
+                .containsExactly(7,2);
+        assertThat(sql.queryForList("SELECT occupied FROM rt_class ORDER BY class_id",Integer.class))
+                .containsExactly(1,2);
+    }
+
+    @Test
+    void oneConflictAbortsTheWholeRegistrationBatch() {
+        sql.update("UPDATE rt_student SET max_credits=12"); // Duplicate detection must not depend on the credit cap.
+        sql.update("UPDATE rt_class SET capacity=3");
+        sql.update("INSERT INTO rt_class(round_id,class_id,capacity,occupied) VALUES (1,8,1,1)");
+        sql.update("INSERT INTO rt_class_token VALUES (8,'X'),(7,'X')");
+        sql.update("INSERT INTO rt_enrollment VALUES ('old','S2',1,8,TRUE)");
+        var adds = List.of(event("a","S1","REGISTER","a",null), event("b","S2","REGISTER","b",null));
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        sql.update("DELETE FROM rt_class_token");
+        store.apply(event("wait","S2","WAITLIST","wait",null));
+        assertThatThrownBy(() -> store.applyBatch(adds)).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(store.find("S1","a")).isNull();
+        sql.update("DELETE FROM rt_waitlist");
+        store.apply(adds.getLast());
+        var duplicate = event("again","S2","REGISTER","again",null);
+        assertThatThrownBy(() -> store.applyBatch(List.of(adds.getFirst(),duplicate))).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isOne();
+    }
+
+    @Test
+    void writerBatchesOffsetsButDeadLetterRepairStillCommitsOneRecordAtATime() {
+        var config = new DeliveryConfiguration();
+        var writer = config.realtimeConsumer(mock(org.springframework.kafka.core.ConsumerFactory.class), null, "events");
+        var repair = config.realtimeRepairConsumer(mock(org.springframework.kafka.core.ConsumerFactory.class));
+        assertThat(writer.getContainerProperties().getAckMode()).isEqualTo(ContainerProperties.AckMode.BATCH);
+        assertThat(repair.getContainerProperties().getAckMode()).isEqualTo(ContainerProperties.AckMode.RECORD);
+    }
+
+    @Test
+    void failedChunkRollsBackThenOnlyTheGoodPrefixCommitsBeforeTheFailedOffset() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var bad = event("b","S2","REGISTER","b",null);
+        var last = event("c","S1","WITHDRAW","a",null);
+        assertThatThrownBy(() -> store.applyBatch(List.of(first,bad,last))).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isZero();
+        var batch = List.of(record(11,store.encode(first)),record(12,store.encode(bad)),record(13,store.encode(last)));
+        assertThatThrownBy(() -> delivery.consumeBatch(batch)).isInstanceOfSatisfying(
+                BatchListenerFailedException.class, error -> assertThat(error.getIndex()).isOne());
+        assertThat(occupied()).isOne();
+        assertThat(store.find("S1","c")).isNull();
+        verify(ledger).confirmed(first.payload());
+        verify(ledger,never()).confirmed(last.payload());
+        delivery.consumeBatch(List.of(batch.getLast()));
+        assertThat(occupied()).isZero();
+    }
+
+    @Test
+    void committedBatchCanReplayAndPartialRedisFailureRemainsRepairable() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var second = event("b","S2","REGISTER","b",null);
+        sql.update("UPDATE rt_class SET capacity=2");
+        doThrow(new RealtimeException("UNAVAILABLE")).when(ledger).confirmed(second.payload());
+        var records = List.of(record(19,store.encode(first)),record(20,store.encode(second)));
+        delivery.consumeBatch(records);
+        verify(ledger).confirmBatch(List.of(first.payload(),second.payload()));
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForList("SELECT event_id FROM rt_event WHERE redis_synced=FALSE",String.class))
+                .containsExactly("b");
+        doNothing().when(ledger).confirmed(second.payload());
+        delivery.consumeBatch(records);
+        assertThat(occupied()).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event WHERE redis_synced=TRUE",Integer.class)).isEqualTo(2);
+        assertThat(sql.queryForObject("SELECT SUM(used_credits) FROM rt_student",Integer.class)).isEqualTo(10);
+    }
+
+    @Test
+    void malformedRecordReportsItsPollIndexAndKeepsTheTailForReplay() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var last = event("c","S1","WITHDRAW","a",null);
+        var batch = List.of(record(1,store.encode(first)),record(2,"{}"),record(3,store.encode(last)));
+        assertThatThrownBy(() -> delivery.consumeBatch(batch)).isInstanceOfSatisfying(
+                BatchListenerFailedException.class, error -> assertThat(error.getIndex()).isOne());
+        assertThat(occupied()).isOne();
+        assertThat(store.find("S1","c")).isNull();
+    }
+
+    @Test
+    void pipelineSuccessMarksOnlyItsCommittedIdsAndDoesNotRetryThem() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var first = event("a","S1","REGISTER","a",null);
+        var second = event("b","S2","REGISTER","b",null);
+        sql.update("UPDATE rt_class SET capacity=2");
+        when(ledger.confirmBatch(List.of(first.payload(),second.payload()))).thenAnswer(invocation -> {
+            assertThat(occupied()).isEqualTo(2);
+            assertThat(store.toSync(10)).hasSize(2);
+            return true;
+        });
+        delivery.consumeBatch(List.of(record(1,store.encode(first)),record(2,store.encode(second))));
+        verify(ledger,never()).confirmed(any());
+        assertThat(store.toSync(10)).isEmpty();
+    }
+
+    @Test
+    void laterChunkFailureReportsAbsoluteIndexAndRedeliveryKeepsOriginalDecision() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var records = new java.util.ArrayList<ConsumerRecord<Object,Object>>();
+        for (int i = 0; i < 16; i++) {
+            var enroll = event("r"+i,"S1","REGISTER","r"+i,null);
+            var drop = event("d"+i,"S1","WITHDRAW","r"+i,null);
+            records.add(record(100 + i * 2, store.encode(enroll)));
+            records.add(record(101 + i * 2, store.encode(drop)));
+        }
+        records.add(record(132,store.encode(event("next","S1","REGISTER","next",null))));
+        records.add(record(133,store.encode(event("next","S2","REGISTER","next",null))));
+        records.add(record(134,store.encode(event("tail","S1","WITHDRAW","next",null))));
+        assertThatThrownBy(() -> delivery.consumeBatch(records)).isInstanceOfSatisfying(
+                BatchListenerFailedException.class, error -> assertThat(error.getIndex()).isEqualTo(33));
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isEqualTo(33);
+        assertThat(occupied()).isOne();
+        assertThat(store.find("S1","next").status()).isEqualTo("CONFIRMED");
+        assertThat(store.find("S2","next")).isNull();
+        assertThat(store.find("S1","tail")).isNull();
+    }
+
+    @Test
+    void mixedPolicyDecisionsUseSeparateRedisTransitionsAndWaitlistStillBlocksRegistration() {
+        var ledger = mock(RealtimeLedger.class);
+        var delivery = new RealtimeDelivery(store,ledger,null,"events",10);
+        var denied = event("denied","S1","REGISTER","denied",null);
+        var allowed = event("allowed","S2","REGISTER","allowed",null);
+        sql.update("UPDATE rt_permission SET can_register=FALSE WHERE student_id='S1'");
+        delivery.consumeBatch(List.of(record(4,store.encode(denied)),record(5,store.encode(allowed))));
+        verify(ledger,never()).confirmBatch(anyList());
+        verify(ledger).rejected(denied.payload());
+        verify(ledger).confirmed(allowed.payload());
+        assertThat(store.toSync(10)).isEmpty();
+        assertThat(occupied()).isOne();
+        sql.update("UPDATE rt_permission SET can_register=TRUE");
+        sql.update("UPDATE rt_class SET capacity=2");
+        store.apply(event("join","S1","WAITLIST","join",null));
+        assertThatThrownBy(() -> store.apply(event("blocked","S1","REGISTER","blocked",null)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isOne();
+    }
+
+    @Test
+    void batchReusesCommittedAndInFlightDecisionsInInputOrder() {
+        var first = event("first","S1","REGISTER","first",null);
+        var second = event("drop","S1","WITHDRAW","first",null);
+        var enrol = event("next","S2","REGISTER","next",null);
+        var committed = store.apply(first);
+        var replay = new RealtimeEvent(first.eventId(),first.eventType(),1,"2030-01-01T00:00:00Z",
+                "new-trace",first.aggregateId(),first.payload());
+
+        var decisions = store.applyBatch(List.of(replay,second,second,enrol,replay));
+        assertThat(decisions).containsExactly(committed,new DeliveryStore.Decision(second,false),
+                new DeliveryStore.Decision(second,false),new DeliveryStore.Decision(enrol,false),committed);
+        assertThat(store.applyBatch(List.of(enrol,second))).containsExactly(decisions.get(3),decisions.get(1));
+        assertThat(occupied()).isOne();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isEqualTo(3);
+        assertThat(sql.queryForList("SELECT used_credits FROM rt_student ORDER BY student_id",Integer.class))
+                .containsExactly(0,5);
+    }
+
+    @Test
+    void batchPreservesOperatorDenialAndRejectsConflictingPayloadsWithoutCommittingNewRows() {
+        var original = event("blocked","S1","REGISTER","blocked",null);
+        var conflict = event("blocked","S2","REGISTER","blocked",null);
+        var valid = event("valid","S2","REGISTER","valid",null);
+        assertThatThrownBy(() -> store.applyBatch(List.of(original,conflict)))
+                .isInstanceOf(IllegalStateException.class);
+        var denial = store.decide(original,true);
+        assertThatThrownBy(() -> store.applyBatch(List.of(valid,conflict)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(store.find("S2","valid")).isNull();
+        assertThat(occupied()).isZero();
+        assertThat(store.applyBatch(List.of(original,valid))).containsExactly(
+                denial,new DeliveryStore.Decision(valid,false));
+        assertThat(occupied()).isOne();
+    }
+
+    @Test
+    void permissionsAndCostsStayBoundToEachStudentAndClassInABatch() {
+        sql.update("INSERT INTO rt_class(round_id,class_id,capacity,occupied,credit_cost) VALUES (1,8,1,0,2)");
+        sql.update("INSERT INTO rt_permission(student_id,class_id,can_register,can_withdraw) VALUES ('S1',8,TRUE,FALSE)");
+        sql.update("UPDATE rt_permission SET can_register=FALSE WHERE student_id='S1' AND class_id=7");
+        var one = event("a","S1","REGISTER","a",null);
+        var two = event("b","S2","REGISTER","b",null);
+        var three = RealtimeEvent.from(new Reservation("c","S1","REGISTER",1,"8",8,"c","PENDING",null));
+        var missing = RealtimeEvent.from(new Reservation("d","S2","REGISTER",1,"8",8,"d","PENDING",null));
+        assertThatThrownBy(() -> store.applyBatch(List.of(two,missing))).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(store.applyBatch(List.of(three,one,two))).extracting(DeliveryStore.Decision::rejected)
+                .containsExactly(false,true,false);
+        assertThat(sql.queryForList("SELECT used_credits FROM rt_student ORDER BY student_id",Integer.class))
+                .containsExactly(2,5);
+    }
 
     @Test
     void redeliveryAfterCommitDoesNotRepeatWritesAndRequestIsOwnerScoped() {
