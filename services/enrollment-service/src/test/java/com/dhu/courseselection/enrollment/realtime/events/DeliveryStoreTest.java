@@ -174,6 +174,59 @@ class DeliveryStoreTest {
     }
 
     @Test
+    void batchReusesCommittedAndInFlightDecisionsInInputOrder() {
+        var first = event("first","S1","REGISTER","first",null);
+        var second = event("drop","S1","WITHDRAW","first",null);
+        var enrol = event("next","S2","REGISTER","next",null);
+        var committed = store.apply(first);
+        var replay = new RealtimeEvent(first.eventId(),first.eventType(),1,"2030-01-01T00:00:00Z",
+                "new-trace",first.aggregateId(),first.payload());
+
+        var decisions = store.applyBatch(List.of(replay,second,second,enrol,replay));
+        assertThat(decisions).containsExactly(committed,new DeliveryStore.Decision(second,false),
+                new DeliveryStore.Decision(second,false),new DeliveryStore.Decision(enrol,false),committed);
+        assertThat(store.applyBatch(List.of(enrol,second))).containsExactly(decisions.get(3),decisions.get(1));
+        assertThat(occupied()).isOne();
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM rt_event",Integer.class)).isEqualTo(3);
+        assertThat(sql.queryForList("SELECT used_credits FROM rt_student ORDER BY student_id",Integer.class))
+                .containsExactly(0,5);
+    }
+
+    @Test
+    void batchPreservesOperatorDenialAndRejectsConflictingPayloadsWithoutCommittingNewRows() {
+        var original = event("blocked","S1","REGISTER","blocked",null);
+        var conflict = event("blocked","S2","REGISTER","blocked",null);
+        var valid = event("valid","S2","REGISTER","valid",null);
+        assertThatThrownBy(() -> store.applyBatch(List.of(original,conflict)))
+                .isInstanceOf(IllegalStateException.class);
+        var denial = store.decide(original,true);
+        assertThatThrownBy(() -> store.applyBatch(List.of(valid,conflict)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(store.find("S2","valid")).isNull();
+        assertThat(occupied()).isZero();
+        assertThat(store.applyBatch(List.of(original,valid))).containsExactly(
+                denial,new DeliveryStore.Decision(valid,false));
+        assertThat(occupied()).isOne();
+    }
+
+    @Test
+    void permissionsAndCostsStayBoundToEachStudentAndClassInABatch() {
+        sql.update("INSERT INTO rt_class(round_id,class_id,capacity,occupied,credit_cost) VALUES (1,8,1,0,2)");
+        sql.update("INSERT INTO rt_permission(student_id,class_id,can_register,can_withdraw) VALUES ('S1',8,TRUE,FALSE)");
+        sql.update("UPDATE rt_permission SET can_register=FALSE WHERE student_id='S1' AND class_id=7");
+        var one = event("a","S1","REGISTER","a",null);
+        var two = event("b","S2","REGISTER","b",null);
+        var three = RealtimeEvent.from(new Reservation("c","S1","REGISTER",1,"8",8,"c","PENDING",null));
+        var missing = RealtimeEvent.from(new Reservation("d","S2","REGISTER",1,"8",8,"d","PENDING",null));
+        assertThatThrownBy(() -> store.applyBatch(List.of(two,missing))).isInstanceOf(IllegalStateException.class);
+        assertThat(occupied()).isZero();
+        assertThat(store.applyBatch(List.of(three,one,two))).extracting(DeliveryStore.Decision::rejected)
+                .containsExactly(false,true,false);
+        assertThat(sql.queryForList("SELECT used_credits FROM rt_student ORDER BY student_id",Integer.class))
+                .containsExactly(2,5);
+    }
+
+    @Test
     void redeliveryAfterCommitDoesNotRepeatWritesAndRequestIsOwnerScoped() {
         var original = event("A","S1","REGISTER","A",null);
         store.apply(original);

@@ -161,6 +161,9 @@ class RealtimeStackIntegrationTest {
         reservations.forEach(ledger::published);
         var decisions = store.applyBatch(reservations.stream().map(RealtimeEvent::from).toList());
         assertThat(decisions).noneMatch(DeliveryStore.Decision::rejected);
+        var replay = RealtimeEvent.from(reservations.getFirst());
+        assertThat(store.applyBatch(List.of(replay, replay, RealtimeEvent.from(reservations.getLast()))))
+                .containsExactly(decisions.getFirst(), decisions.getFirst(), decisions.getLast());
         assertThat(ledger.confirmBatch(reservations)).isTrue();
         assertThat(ledger.confirmBatch(reservations)).isTrue();
         store.syncDoneBatch(reservations.stream().map(r -> r.requestId()).toList());
