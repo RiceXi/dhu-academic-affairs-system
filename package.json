@@ -16,6 +16,6 @@
     "demo:reset": "docker compose --env-file .env.full-stack.example -f infra/compose/docker-compose.full.yml down -v"
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1"
+    "@playwright/test": "1.66.1"
   }
 }
